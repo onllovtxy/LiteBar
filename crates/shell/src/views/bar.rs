@@ -147,7 +147,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
-            Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
+            Island::ScreenTime | Island::Github | Island::Weather if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             Island::Pill if st.pill(ctx.monitor) != Pill::Idle => None,
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
             Island::Pill if upright => Some(s.detail.clone()),
@@ -213,6 +213,10 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         }),
         Island::Network => format!("{} {}{}{} {}", tr("Download"), speed(&st.cfg.bar, s.down), comma(), tr("Upload"), speed(&st.cfg.bar, s.up)),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Weather => st.weather.as_ref().map_or_else(
+            || st.cfg.weather.town.as_ref().map_or_else(String::new, |t| t.name.clone()),
+            |w| degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
+        ),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
             _ => resting(st),
@@ -246,6 +250,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Weather => w("Weather"),
         Island::Charge => Some((super::charge::summary(&st.charges), Act::Toggle(What::Widget(i)))),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
@@ -600,6 +605,35 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
         Island::Tray => return tray(f, st, ctx),
         Island::Desktops => return desks(f, st),
         Island::Charge => return super::charge::charge_rings(f, st),
+        Island::Weather => {
+            match &st.weather {
+                Some(w) if f.down => {
+                    f.gap(8.0);
+                    f.text(sky_glyph(w.sky, w.day), 16.0, 400, c.text);
+                    f.gap(1.0);
+                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                    f.gap(8.0);
+                }
+                Some(w) => {
+                    f.gap(12.0);
+                    f.text(sky_glyph(w.sky, w.day), 15.0, 400, c.text);
+                    f.gap(6.0);
+                    f.text(&degrees(st, w.temp), 13.5, 600, c.text);
+                    f.gap(6.0);
+                    f.text(super::widgets::sky_name(w.sky), 12.0, 400, c.dim);
+                    f.gap(12.0);
+                }
+                None if f.down => f.add(H, |ui, r| ui.p.icon(g::SUN, r, 16.0, c.text)),
+                None => {
+                    f.gap(12.0);
+                    f.icon(g::SUN, 15.0, c.dim);
+                    f.gap(6.0);
+                    f.text(if st.cfg.weather.town.is_some() { "…" } else { tr("Weather") }, 12.5, 400, c.dim);
+                    f.gap(12.0);
+                }
+            }
+            return;
+        }
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -637,7 +671,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                     s.tip = tip;
                 }
             };
-            if let Some(w) = st.weather.as_ref().filter(|_| !mini && st.cfg.status.shows(Symbol::Weather)) {
+            if let Some(w) = st.weather.as_ref().filter(|_| !mini && st.cfg.status.shows(Symbol::Weather) && st.cfg.bar.zone(Island::Weather).is_none()) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.step(5.0);

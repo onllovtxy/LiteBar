@@ -184,6 +184,7 @@ impl List<'_, '_, '_> {
                 Island::Github => g::CODE,
                 Island::ScreenTime => g::TIMER,
                 Island::Wallpaper => g::PICTURE,
+                Island::Weather => g::SUN,
                 Island::Charge => g::DEVICE,
                 Island::ShowDesktop | Island::Desktops | Island::Gpu => g::SCREEN,
             };
@@ -423,6 +424,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Weather => tr("Weather"),
         Island::Charge => tr("Device charge"),
         Island::ShowDesktop => tr("Show desktop"),
     }
@@ -957,6 +959,12 @@ fn islands(l: &mut List) {
                 l.pick(island_name(i), sub, &places)
             }
         }
+        if i == Island::Weather && now.is_some() {
+            match &cfg.weather.town {
+                Some(t) => l.button(&t.name, &t.region, tr("Settings"), Act::Open(What::Settings(Page::Feeds))),
+                None => l.button(tr("Where I am"), tr("Weather comes from Open-Meteo once you choose one"), tr("Choose"), Act::Here),
+            }
+        }
         if i == Island::Disk && now.is_some() {
             l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             // Known since the island measures them.
@@ -1362,6 +1370,18 @@ fn feeds(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Weather"));
+    let ends = match cfg.bar.edge.upright() {
+        true => [tr("Top"), tr("Bottom")],
+        false if st.rtl => [tr("Right"), tr("Left")],
+        false => [tr("Left"), tr("Right")],
+    };
+    let now = cfg.bar.zone(Island::Weather);
+    let places: Vec<_> = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))]
+        .into_iter()
+        .map(|(name, z)| (name, now == z, Rc::new(move |c: &mut Config| c.bar.put(Island::Weather, z)) as Change))
+        .collect();
+    let sub = l.room(Island::Weather);
+    l.pick(tr("On the bar"), sub, &places);
     match &cfg.weather.town {
         Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
         None => {

@@ -2976,7 +2976,14 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Calendar | What::Quick(_) => Island::Status,
+            What::Weather => {
+                if self.st.cfg.bar.zone(Island::Weather).is_some() {
+                    Island::Weather
+                } else {
+                    Island::Status
+                }
+            }
+            What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -3141,7 +3148,7 @@ impl App {
                 }
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
-            What::Weather => self.st.forecast = 0,
+            What::Weather | What::Widget(Island::Weather) => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;

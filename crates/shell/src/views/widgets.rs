@@ -31,7 +31,10 @@ fn abreast(st: &State, ctx: Ctx) -> usize {
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Weather => (400.0, WEATHER + forecast(st, max) as f32 * FORECAST),
+        What::Weather | What::Widget(Island::Weather) => match &st.weather {
+            Some(_) => (400.0, WEATHER + forecast(st, max) as f32 * FORECAST),
+            None => (320.0, 196.0),
+        },
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let most = abreast(st, ctx);
@@ -78,7 +81,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
-        What::Weather => return weather(ui, a),
+        What::Weather | What::Widget(Island::Weather) => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
@@ -289,7 +292,19 @@ fn forecast(st: &State, max: f32) -> usize {
 
 fn weather(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let Some(w) = &st.weather else { return };
+    let Some(w) = &st.weather else {
+        if let Some(t) = &st.cfg.weather.town {
+            ui.empty(a, g::SUN, &t.name, tr("Refreshing…"));
+        } else {
+            let btns = a.cut_bottom(36.0);
+            a.cut_bottom(8.0);
+            ui.empty(a, g::SUN, tr("Weather"), tr("Weather comes from Open-Meteo once you choose one"));
+            let cols = btns.columns(2, 8.0);
+            ui.button(cols[0], Some(g::PLACE), tr("Where I am"), Kind::Primary, Act::Here);
+            ui.button(cols[1], Some(g::SETTINGS), tr("Settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
+        }
+        return;
+    };
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
     let mut h = a.cut_top(64.0);
     ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(60.0), Ui::style(42.0, 400, c.text, smooth_compose::Align::Left));
