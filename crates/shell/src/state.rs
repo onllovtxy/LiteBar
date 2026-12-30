@@ -164,9 +164,9 @@ impl Page {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
-    #[default]
     Stash,
     Todo,
+    #[default]
     Notes,
     /// The words of the song.
     Lyrics,
@@ -983,7 +983,7 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
-            tab: Tab::Stash,
+            tab: Tab::Notes,
             day: Date::of(now),
             month: false,
             drafts: Default::default(),

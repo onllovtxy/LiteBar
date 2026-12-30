@@ -491,7 +491,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = cell(r, edge, 36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray)));
+            ui.spot(q, tr("In the background"), 6.0, Act::Toggle(What::Widget(Island::Tray)));
         });
     }
     f.gap(5.0);
@@ -614,10 +614,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                 f.add(28.0, |ui, r| {
                     let q = cell(r, edge, 28.0, 32.0);
                     if st.tray_open {
-                        ui.plate(q, 12.0, ui.c.track);
+                        ui.plate(q, 6.0, ui.c.track);
                     }
                     ui.p.icon(way, q, 11.0, c.text);
-                    let s = ui.spot(q, tr("In the background"), 12.0, Act::Toggle(What::Widget(Island::Tray)));
+                    let s = ui.spot(q, tr("In the background"), 6.0, Act::Toggle(What::Widget(Island::Tray)));
                     s.alt = Act::Open(What::Quick(Quick::Tray));
                     s.tip = Some(tr("In the background").into());
                 });
@@ -631,7 +631,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                 f.gap(side);
                 let r = f.since(from, 4.0);
                 if let Some(ui) = &mut f.ui {
-                    let s = ui.spot(r, label, 16.0, act);
+                    let s = ui.spot(r, label, 8.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                     s.tip = tip;
@@ -703,7 +703,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                     width -= 28.0;
                     f.add(28.0, |ui, r| {
                         ui.center(mode, r, 14.0, 400, c.text);
-                        let s = ui.spot(r.inset(0.0, 4.0), tr("Input mode"), 12.0, Act::ToggleInputMode);
+                        let s = ui.spot(r.inset(0.0, 4.0), tr("Input mode"), 6.0, Act::ToggleInputMode);
                         s.detail = format!("{mode} · {detail}");
                         s.alt = options();
                         s.tip = Some(s.detail.clone());
@@ -716,7 +716,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                     } else {
                         ui.center(badge, r, if badge.len() == 3 && badge.is_ascii() { 12.0 } else { 14.0 }, 400, c.text);
                     }
-                    let s = ui.spot(r.inset(0.0, 4.0), tr("Input language"), 12.0, Act::Open(What::Menu(Menu::Keyboard)));
+                    let s = ui.spot(r.inset(0.0, 4.0), tr("Input language"), 6.0, Act::Open(What::Menu(Menu::Keyboard)));
                     s.alt = options();
                     s.detail = detail.clone();
                     s.tip = Some(format!("{detail}  ·  Win + Space"));
@@ -994,7 +994,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 _ => Drawn::Mark,
             };
             ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, badge: None, magnify: true });
-            let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+            let s = ui.spot(a, tr("Start"), 6.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::System));
             s.pic = Some(START.into());
         });
@@ -1016,7 +1016,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             }
             let alert = st.alert(t);
             let open = if t.windows.is_empty() || key != t.id { String::new() } else { comma().to_string() + &plural(t.windows.len() as u64, "window", "windows") };
-            let s = ui.spot(cell(all, edge, SLOT + title - 4.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            let s = ui.spot(cell(all, edge, SLOT + title - 4.0, 34.0), &format!("{name}{open}"), 6.0, act);
             s.alt = menu;
             let progress = st.progress(t);
             let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
@@ -1037,7 +1037,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             };
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
             if alert {
-                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
+                ui.p.fill(cell(r, edge, 36.0, 34.0), 6.0, c.warn.alpha(0.22));
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -1076,13 +1076,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 6.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     if st.cfg.bar.recycle_bin {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::DELETE, r, 18.0, c.dim);
-            let s = ui.spot(cell(r, edge, 38.0, 34.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
+            let s = ui.spot(cell(r, edge, 38.0, 34.0), tr("Recycle Bin"), 6.0, Act::Url(BIN.into()));
             s.alt = Act::Open(What::Menu(Menu::RecycleBin));
             s.tip = st.cfg.bar.labels.then(|| tr("Recycle Bin").into());
         });

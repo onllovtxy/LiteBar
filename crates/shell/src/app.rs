@@ -3106,7 +3106,7 @@ impl App {
             What::Home | What::Calendar => {
                 // Without the music card there would be no button to leave them.
                 if !self.st.cfg.home.media && self.st.tab == Tab::Lyrics {
-                    self.st.tab = Tab::Stash;
+                    self.st.tab = Tab::Notes;
                 }
                 if !calendar_switch {
                     self.st.day = self.st.today();

@@ -58,7 +58,7 @@ fn tray_tile(ui: &mut Ui, i: usize, q: Rect, card: bool) {
         let icon = if card { 18.0 } else { 16.0 };
         ui.picture(&IconRef::File(format!("tray:{i}")), q.center(icon, icon));
     }
-    let s = ui.spot(q, &tip, if card { 12.0 } else { 11.0 }, Act::Tray(i));
+    let s = ui.spot(q, &tip, if card { 12.0 } else { 6.0 }, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
     s.drag = Some(key);

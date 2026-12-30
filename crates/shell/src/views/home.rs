@@ -15,97 +15,71 @@ const LIST: f32 = 186.0;
 const LIST_MOST: f32 = 406.0;
 /// Shorter than this a list is of no use.
 const SHORT: f32 = 120.0;
-/// A row in the list of the day, and how many of them show at once.
+/// A row in the list of the day.
 const EVENT: f32 = 40.0;
-const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
-    let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    if st.cfg.home.notifications {
+        vec![Tab::Notes]
+    } else {
+        vec![]
+    }
 }
 fn has_lyrics(st: &State) -> bool {
     st.cfg.pill.lyrics && st.music().is_some()
 }
-/// The tab on show; the chosen one may have been switched off.
+/// The tab on show; Home only keeps notifications (plus lyrics while playing music).
 fn tab(st: &State) -> Option<Tab> {
     // The words have their button where the song is.
     if st.tab == Tab::Lyrics && has_lyrics(st) {
         return Some(Tab::Lyrics);
     }
-    let t = tabs(st);
-    t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
-}
-fn weeks(st: &State) -> usize {
-    if !st.month {
-        return 1;
-    }
-    let (first, len) = st.month_of(st.day);
-    let start = first.week_start(st.first_day());
-    ((first.days() - start.days() + len) as usize).div_ceil(7)
+    tabs(st).into_iter().next()
 }
 
 /// What there is room for.
 struct Parts {
     media: bool,
-    timer: bool,
-    /// How tall the list under the tabs is.
+    /// How tall the notification list is.
     list: Option<f32>,
-    events: usize,
 }
 impl Parts {
-    fn height(&self, st: &State, weeks: usize) -> f32 {
+    fn height(&self) -> f32 {
         let mut y = PAD + 50.0 + 12.0;
         if self.media {
             y += 116.0 + 10.0;
         }
-        if self.timer {
-            y += 52.0 + 10.0;
-        }
         if let Some(list) = self.list {
-            // A single list needs no switch above it.
-            y += if tabs(st).len() > 1 { 36.0 + 10.0 } else { 0.0 } + list + 10.0;
-        }
-        if st.cfg.home.calendar {
-            y += calendar_height(st, weeks) + 8.0 + self.events as f32 * EVENT + 8.0 + 40.0 + PAD - 4.0;
+            y += list + PAD;
+        } else {
+            y += PAD - 12.0;
         }
         y
     }
 }
-/// The field for a new event is at the very end. To keep it in reach on a low screen the day shows fewer events and the
-/// list gets shorter. What is above the calendar leaves only for the whole month, and is back when that is closed.
 fn parts(st: &State, ctx: Ctx) -> Parts {
     let (h, room) = (&st.cfg.home, crate::layout::room(st, ctx));
-    let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT), events: 1 };
-    if h.calendar && st.month {
-        // As for the longest month, so that nothing comes and goes from one to the next.
-        let leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
-        for leave in leaving {
-            if p.height(st, 6) > room {
-                leave(&mut p);
-            }
-        }
-    }
-    let weeks = weeks(st);
-    let more = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;
-    p.events = st.agenda(st.day).len().min(EVENTS).min(1 + more).max(1);
-    let most = SHORT + room - p.height(st, weeks);
-    // A longer list leaves the bar free, and a little air above the panel.
-    let roomy = needs(st).min(LIST_MOST).min(most - crate::layout::strip(st) - 16.0);
+    let mut p = Parts { media: h.media && st.track.is_some(), list: tab(st).map(|_| SHORT) };
+    let most = (SHORT + room - p.height()).max(SHORT);
+    let roomy = needs(st).min(LIST_MOST).min((most - crate::layout::strip(st) - 16.0).max(LIST));
     p.list = p.list.map(|_| most.min(LIST).max(roomy).max(SHORT));
     p
 }
-/// How tall the list has to be for all that waits there. The same for every tab, so that they stay where they are when
-/// another one is chosen. What was copied is always a lot, and has a window of its own.
+/// How tall the notification list has to be for all that waits there.
 fn needs(st: &State) -> f32 {
-    tabs(st).into_iter().map(|t| if t == Tab::Stash { 0.0 } else { rows(st, t) as f32 * row_height(t) + if t == Tab::Todo { 42.0 } else { 34.0 } }).fold(0.0, f32::max)
+    if st.cfg.home.notifications {
+        rows(st, Tab::Notes) as f32 * row_height(Tab::Notes) + 34.0
+    } else {
+        0.0
+    }
 }
 /// Whether the whole month leaves no room for the lists.
-pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
-    tab(st).is_some() && parts(st, ctx).list.is_none()
+pub fn crowded_out(_st: &State, _ctx: Ctx) -> bool {
+    false
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
+    (W, parts(st, ctx).height().min(crate::layout::room(st, ctx)))
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
@@ -135,8 +109,6 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
-    let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     if let Some(r) = st.update.newer() {
         let b = head.cut_right(36.0).center(30.0, 30.0);
         ui.chosen(b, 15.0, 0.18);
@@ -159,33 +131,8 @@ pub fn draw(ui: &mut Ui) {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
-    if parts.timer {
-        timer(ui, a.cut_top(52.0));
-        a.cut_top(10.0);
-    }
     if let (Some(on), Some(height)) = (tab(st), parts.list) {
-        if tabs(st).len() > 1 {
-            let items: Vec<_> = tabs(st)
-                .into_iter()
-                .map(|t| {
-                    let (name, n) = match t {
-                        Tab::Stash => (tr("Stash"), 0),
-                        Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
-                        Tab::Notes => (tr("Notifications"), st.unread()),
-                        Tab::Lyrics => (tr("Lyrics"), 0),
-                    };
-                    (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
-                })
-                .collect();
-            ui.segments(a.cut_top(36.0), &items);
-            a.cut_top(10.0);
-        }
-        let mut list = a.cut_top(height);
-        a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
+        let mut list = a.cut_top(height.min(a.h));
         let rows = rows(st, on);
         if on == Tab::Notes && rows > 0 {
             ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
@@ -193,8 +140,6 @@ pub fn draw(ui: &mut Ui) {
         }
         if rows == 0 {
             match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
                     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
@@ -202,14 +147,11 @@ pub fn draw(ui: &mut Ui) {
                 }
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
                 Tab::Lyrics => no_words(ui, list),
+                _ => {}
             }
         } else {
-            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+            ui.out.body = Some((list, rows as f32 * row_height(on)));
         }
-    }
-    if st.cfg.home.calendar {
-        calendar(ui, a, parts.events, None);
     }
 }
 
@@ -413,50 +355,6 @@ pub(super) fn transport_keys(
     }
 }
 
-fn timer(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    ui.card(r);
-    let mut a = r.inset(10.0, 9.0);
-    if let Some(t) = &st.timer {
-        let (time, full) = t.shown();
-        let ring = a.cut_left(34.0);
-        ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, full, c.accent, c.track);
-        a.cut_left(10.0);
-        ui.text(&time, a.cut_left(86.0), 20.0, 600, c.text);
-        ui.icon_button(a.cut_right(34.0), g::CLOSE, tr("End"), Act::TimerStop);
-        a.cut_right(4.0);
-        let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-        ui.icon_button(a.cut_right(34.0), gl, l, Act::TimerPause);
-        let what = match t {
-            t if t.focus => tr("Focus: alerts are quiet"),
-            t if t.counts_up() => tr("Stopwatch"),
-            _ => tr("Timer"),
-        };
-        ui.text(what, a, 12.5, 400, c.dim);
-        return;
-    }
-    let label =
-        if smooth_core::i18n::chinese() { format!("{}{}{}", tr("Focus"), st.cfg.home.focus_minutes, tr("min")) } else { format!("{} {} {}", tr("Focus"), st.cfg.home.focus_minutes, tr("min")) };
-    let focus = a.cut_right((ui.p.measure(&label, 13.0, 600) + 40.0).max(118.0));
-    ui.button(focus, Some(g::FOCUS), &label, Kind::Primary, Act::Focus);
-    a.cut_right(8.0);
-    // A time that was typed can be started without Enter too, and has more room.
-    if st.drafts.get(&Field::Timer).is_some_and(|t| !t.composing() && smooth_core::quickadd::duration(&t.text).is_some()) {
-        ui.icon_button(a.cut_right(34.0), g::PLAY, tr("Set a timer"), Act::Submit(Field::Timer));
-    } else {
-        for n in st.cfg.home.timers.into_iter().rev() {
-            let label = format!("{n} {}", tr("min"));
-            let w = (ui.p.measure(&label, 13.0, 600) + 24.0).max(55.0);
-            ui.button(a.cut_right(w), None, &label, Kind::Normal, Act::Timer(n * 60)).label = format!("{} {label}", tr("Timer"));
-            a.cut_right(6.0);
-        }
-    }
-    ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
-    ui.icon_button(a.cut_left(24.0).center(28.0, 28.0), g::TIMER, tr("Stopwatch"), Act::Stopwatch).tip = Some(tr("Stopwatch").into());
-    a.cut_left(4.0);
-    ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), 13.0);
-}
-
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
@@ -603,9 +501,9 @@ fn calendar_height(st: &State, weeks: usize) -> f32 {
 fn lunar_text(info: &smooth_core::lunar::Lunar) -> String {
     std::iter::once(info.detail()).chain(info.festivals().map(str::to_owned)).collect::<Vec<_>>().join(" · ")
 }
-fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
+fn calendar(ui: &mut Ui, mut a: Rect, _events: usize, fixed: Option<usize>) {
     let (st, c) = (ui.st, ui.c);
-    let (whole, weeks) = (fixed.is_some() || st.month, fixed.unwrap_or_else(|| weeks(st)));
+    let (whole, weeks) = (true, fixed.unwrap_or(WEEKS));
     let today = st.today();
     ui.out.leaves = Some(rect(a.x, a.y, a.w, calendar_height(st, weeks)));
     let mut head = a.cut_top(34.0);
@@ -704,15 +602,6 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
     if fixed.is_some() {
         return;
     }
-    a.cut_top(8.0);
-    let list = a.cut_top(events as f32 * EVENT);
-    match st.agenda(st.day).len() {
-        0 => ui.text(tr("Nothing planned"), list.inset(4.0, 0.0), 13.0, 400, c.dim),
-        n => ui.out.day = Some((list, n as f32 * EVENT)),
-    }
-    a.cut_top(8.0);
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
 
 /// Where a row of the list of the day is.
@@ -762,7 +651,6 @@ pub fn day(ui: &mut Ui) {
 mod tests {
     use super::*;
     use crate::ui::tests::{screen, state, Easel};
-    use smooth_core::config::Edge;
     use smooth_platform::notify::Note;
 
     fn notes(n: u32) -> Vec<Note> {
@@ -801,13 +689,15 @@ mod tests {
         assert_eq!(shown(&st), [1, 3, 4, 5, 2]);
     }
     #[test]
-    fn a_typed_time_has_one_button_to_start_it() {
+    fn home_shows_only_notifications_without_settings_button() {
         let easel = Easel::new();
         let (ctx, mut st) = (screen(1080.0), state());
-        st.drafts.insert(Field::Timer, smooth_core::edit::TextBox::new("1h 30"));
+        // Even if legacy config flags are true, Home only renders notifications and has no Settings gear button.
+        (st.cfg.home.timer, st.cfg.home.stash, st.cfg.home.todo, st.cfg.home.calendar) = (true, true, true, true);
         let out = easel.draw(&st, ctx, size(&st, ctx), draw);
-        let buttons: Vec<_> = out.spots.iter().filter(|s| s.label == tr("Set a timer") && s.role != Role::Field).map(|s| &s.act).collect();
-        assert!(matches!(buttons[..], [Act::Submit(Field::Timer)]), "{} buttons", buttons.len());
+        assert!(!out.spots.iter().any(|s| matches!(s.act, Act::Open(What::Settings(_)))));
+        assert!(!out.spots.iter().any(|s| matches!(s.act, Act::Tab(_) | Act::Field(Field::Todo | Field::Agenda | Field::Timer) | Act::Month | Act::Focus)));
+        assert!(out.day.is_none());
     }
     #[test]
     fn the_list_grows_with_what_waits_in_it() {
@@ -818,22 +708,8 @@ mod tests {
         st.notes = notes(5);
         let five = 5.0 * row_height(Tab::Notes) + 34.0;
         assert_eq!((list(&st, 1080.0), size(&st, screen(1080.0)).1), (five, few + five - LIST));
-        st.tab = Tab::Notes;
-        assert_eq!(list(&st, 1080.0), five, "the tabs stay where they are, whichever is chosen");
         st.notes = notes(40);
         assert_eq!(list(&st, 1080.0), LIST_MOST);
-        assert_eq!(list(&st, 680.0), LIST, "a low screen keeps it as it was");
-    }
-    #[test]
-    fn every_event_of_a_full_day_can_be_reached() {
-        let easel = Easel::new();
-        let mut st = state();
-        st.own = (8..15).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
-        let ctx = screen(1080.0);
-        let (list, total) = easel.draw(&st, ctx, size(&st, ctx), draw).day.unwrap();
-        assert_eq!((list.h, total), (4.0 * EVENT, 7.0 * EVENT));
-        let rows = easel.draw(&st, ctx, (list.w, total), day).spots;
-        assert_eq!(rows.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 7);
     }
     #[test]
     fn the_month_of_the_clock_keeps_its_height() {
@@ -852,50 +728,6 @@ mod tests {
             let out = easel.draw(&st, ctx, month_size(&st, ctx), month);
             assert_eq!(out.spots.iter().filter(|s| matches!(s.role, Role::Radio(_))).count(), 42);
             assert!(!out.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))));
-        }
-    }
-    #[test]
-    fn a_new_event_can_be_typed_on_a_low_screen() {
-        let easel = Easel::new();
-        let mut st = state();
-        // Six weeks, and more on that day than is ever shown.
-        st.day = smooth_core::date::Date::new(2026, 8, 14);
-        st.own = (8..14).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
-        st.track = Some(smooth_platform::media::Track {
-            app: String::new(),
-            title: "Song".into(),
-            artist: String::new(),
-            cover: None,
-            playing: false,
-            position: 0.0,
-            duration: 60.0,
-            at: std::time::Instant::now(),
-            can_next: false,
-            can_prev: false,
-            can_seek: false,
-            source: Some(0),
-            sources: 1,
-            details: Default::default(),
-            desktop: None,
-            desktop_target: None,
-            rate: 1.,
-            timeline_valid: true,
-        });
-        // 1080 lines at 100, 125, 150, 175 and 200 %, and a small laptop.
-        for h in [1080.0, 864.0, 768.0, 720.0, 617.0, 540.0] {
-            for (month, floating, edge) in [false, true].into_iter().flat_map(|m| [(m, false, Edge::Bottom), (m, true, Edge::Bottom), (m, false, Edge::Left)]) {
-                (st.month, st.cfg.bar.floating_panels, st.cfg.bar.edge) = (month, floating, edge);
-                let ctx = screen(h);
-                assert!(month || !crowded_out(&st, ctx), "only the month takes the place of the list");
-                if !month && h < 730.0 {
-                    continue;
-                }
-                let (w, tall) = size(&st, ctx);
-                let field = easel.draw(&st, ctx, (w, tall), draw).spots.into_iter().find(|s| matches!(s.act, Act::Field(Field::Agenda))).unwrap().r;
-                let room = crate::layout::room(&st, ctx);
-                // Beside a floating bar the lowest screen cuts a little of its edge.
-                assert!(field.h >= 36.0 && field.bottom() <= tall && field.bottom() - 8.0 <= room, "{field:?} in {tall} of {room} on {h}, month: {month}");
-            }
         }
     }
 }
