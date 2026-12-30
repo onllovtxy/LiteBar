@@ -34,6 +34,8 @@ pub struct App {
     /// The folder it is in, in the Start menu of Windows. Only found out when asked for.
     pub folder: String,
     pub remove: Remove,
+    /// True when Windows 11 places this component inside "Windows Tools" instead of Start's "All apps".
+    pub system_tool: bool,
 }
 
 fn prop(i: &IShellItem2, k: &PROPERTYKEY) -> String {
@@ -145,8 +147,35 @@ pub fn sort_into_folders(apps: &mut [App]) {
     }
 }
 
+/// Items Windows 11 moved into "Windows Tools" (`shell:::{D20EA4E1-3957-11d2-A40B-0C5020524153}`)
+/// and hides from Start's "All apps" list (Administrative Tools, System Tools, Accessories, Windows PowerShell).
+fn windows_tools() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    unsafe {
+        let Ok(folder): Result<IShellItem> = SHCreateItemFromParsingName(w!("shell:::{D20EA4E1-3957-11d2-A40B-0C5020524153}"), None) else {
+            return out;
+        };
+        let Ok(list): Result<IEnumShellItems> = folder.BindToHandler(None, &BHID_EnumItems) else {
+            return out;
+        };
+        loop {
+            let mut one = [None];
+            let mut n = 0;
+            if list.Next(&mut one, Some(&mut n)).is_err() || n == 0 {
+                break;
+            }
+            let Some(i) = one[0].take() else { break };
+            if let Ok(id) = i.GetDisplayName(SIGDN_PARENTRELATIVEPARSING) {
+                out.insert(take(id).to_lowercase());
+            }
+        }
+    }
+    out
+}
+
 /// Everything in the Start menu's app list, and the programs on the desktop.
 pub fn installed() -> Vec<App> {
+    let tools = windows_tools();
     let read = || -> Result<Vec<(App, bool)>> {
         unsafe {
             let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
@@ -163,7 +192,9 @@ pub fn installed() -> Vec<App> {
                 let Ok(name) = i.GetDisplayName(SIGDN_NORMALDISPLAY) else { continue };
                 let i = i.cast::<IShellItem2>().ok();
                 let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
-                let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), ..Default::default() };
+                let id = take(id);
+                let system_tool = tools.contains(&id.to_lowercase());
+                let mut a = App { id, name: take(name), target: get(&PKEY_Link_TargetParsingPath), system_tool, ..Default::default() };
                 if a.id.contains('!') {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
@@ -1103,5 +1134,14 @@ mod tests {
         let _ = std::fs::remove_file(&at);
         assert_eq!(target.to_lowercase(), format!(r"{windows}\System32\cmd.exe").to_lowercase());
         assert_eq!(args, format!(r#"/k dir "{windows}\Fonts""#));
+    }
+    #[test]
+    fn windows_tools_captures_system_components_without_hiding_tools_or_explorer() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let tools = windows_tools();
+        assert!(!tools.is_empty());
+        assert!(tools.contains("microsoft.windows.controlpanel"));
+        assert!(!tools.contains("microsoft.windows.administrativetools"));
+        assert!(!tools.contains(&EXPLORER.to_lowercase()));
     }
 }

@@ -159,12 +159,18 @@ pub fn draw(ui: &mut Ui) {
 /// How many weeks the calendar of the clock shows: always as many as the longest month has, so that it stays as it is while
 /// one turns its leaves.
 const WEEKS: usize = 6;
+const CAL_W: f32 = 308.0;
+const CAL_PAD: f32 = 14.0;
+const CAL_HEAD: f32 = 30.0;
+const CAL_WEEK: f32 = 20.0;
+const CAL_ROW: f32 = 34.0;
+const CAL_LUNAR: f32 = 20.0;
 pub fn month_size(st: &State, _ctx: Ctx) -> (f32, f32) {
-    (384.0, PAD * 2.0 + calendar_height(st, WEEKS))
+    (CAL_W, CAL_PAD * 2.0 + calendar_height(st, WEEKS))
 }
 /// The month on its own, for the clock (without the agenda list or input).
 pub fn month(ui: &mut Ui) {
-    let a = ui.p.area().inset(PAD, PAD);
+    let a = ui.p.area().inset(CAL_PAD, CAL_PAD);
     calendar(ui, a, 0, Some(WEEKS));
 }
 
@@ -502,7 +508,7 @@ fn lunar(st: &State) -> bool {
     st.cfg.general.second_calendar == Calendar::Chinese && st.cfg.general.calendar != Calendar::Chinese && smooth_core::i18n::language_code().starts_with("zh")
 }
 fn calendar_height(st: &State, weeks: usize) -> f32 {
-    34. + 22. + weeks as f32 * 40. + if lunar(st) { 24. } else { 0. }
+    CAL_HEAD + CAL_WEEK + weeks as f32 * CAL_ROW + if lunar(st) { CAL_LUNAR } else { 0. }
 }
 fn lunar_text(info: &smooth_core::lunar::Lunar) -> String {
     std::iter::once(info.detail()).chain(info.festivals().map(str::to_owned)).collect::<Vec<_>>().join(" · ")
@@ -512,49 +518,49 @@ fn calendar(ui: &mut Ui, mut a: Rect, _events: usize, fixed: Option<usize>) {
     let (whole, weeks) = (true, fixed.unwrap_or(WEEKS));
     let today = st.today();
     ui.out.leaves = Some(rect(a.x, a.y, a.w, calendar_height(st, weeks)));
-    let mut head = a.cut_top(34.0);
+    let mut head = a.cut_top(CAL_HEAD);
     let step = |n: i64| Act::Day(st.leaf(n, whole));
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
+    ui.icon_button(head.cut_right(28.0).center(26.0, 26.0), g::RIGHT, tr("Later"), step(1));
+    ui.icon_button(head.cut_right(28.0).center(26.0, 26.0), g::LEFT, tr("Earlier"), step(-1));
     if st.day != today {
-        ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
+        ui.button(head.cut_right(58.0).inset(2.0, 2.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
     let title = st.month_year(st.day);
-    let w = ui.p.measure(&title, 14.0, 600) + 34.0;
+    let w = ui.p.measure(&title, 13.5, 600) + 28.0;
     let mut t = head.cut_left(w);
     if fixed.is_none() {
-        ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
-        ui.p.icon(if st.month { g::UP } else { g::DOWN }, t.cut_right(20.0), 10.0, c.dim);
-        head.cut_left(8.0);
+        ui.spot(t.inset(-4.0, 2.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
+        ui.p.icon(if st.month { g::UP } else { g::DOWN }, t.cut_right(18.0), 10.0, c.dim);
+        head.cut_left(6.0);
     }
-    ui.text(&title, t, 14.0, 600, c.text);
+    ui.text(&title, t, 13.5, 600, c.text);
     // What the chosen day is called in the second calendar, if that fits.
     if lunar(st) {
-        let row = a.cut_top(24.).inset(4., 0.);
+        let row = a.cut_top(CAL_LUNAR).inset(4., 0.);
         if let Some(info) = smooth_core::lunar::lookup(st.day) {
             let text = lunar_text(&info);
-            ui.text(&text, row, 12., 500, c.dim);
+            ui.text(&text, row, 11.5, 500, c.dim);
             ui.spot(row, &text, 0., Act::None).tip = Some(text.clone());
         }
-    } else if let Some(d) = st.second(st.day).filter(|d| ui.p.measure(&d.full, 12.0, 400) <= head.w) {
-        ui.text(&d.full, head, 12.0, 400, c.faint);
+    } else if let Some(d) = st.second(st.day).filter(|d| ui.p.measure(&d.full, 11.5, 400) <= head.w) {
+        ui.text(&d.full, head, 11.5, 400, c.faint);
     }
 
     let (from, len) = st.month_of(st.day);
     let first = if whole { from } else { st.day }.week_start(st.first_day());
-    let names = a.cut_top(22.0).columns(7, 4.0);
+    let names = a.cut_top(CAL_WEEK).columns(7, 2.0);
     for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.0, 400, c.faint);
     }
     for week in 0..weeks {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(CAL_ROW).inset(0.0, 1.0).columns(7, 2.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
-            let q = r.center(36.0, 36.0);
+            let q = r.center(32.0, 32.0);
             if on {
-                ui.p.fill(q, 12.0, c.accent);
+                ui.p.fill(q, 10.0, c.accent);
             } else if d == today {
-                ui.p.stroke(q, 12.0, 1.5, c.accent);
+                ui.p.stroke(q, 10.0, 1.5, c.accent);
             }
             let col = if on {
                 c.on_accent
@@ -563,14 +569,16 @@ fn calendar(ui: &mut Ui, mut a: Rect, _events: usize, fixed: Option<usize>) {
             } else {
                 c.text
             };
-            let mut number = rect(q.x, q.y - 1.0, q.w, q.h - 4.0);
-            let mut dots = q.bottom() - 6.5;
+            let mut number = rect(q.x, q.y - 1.0, q.w, q.h - 2.0);
+            let mut dots = q.bottom() - 5.5;
             let mut detail = String::new();
+            let mut num_size = 12.5;
             // The day of the second calendar goes between the two, so that the month needs no more room.
             if let Some(info) = lunar(st).then(|| smooth_core::lunar::lookup(d)).flatten() {
-                number.y -= 5.;
-                dots += 3.;
-                let fest = info.festivals().find(|s| ui.p.measure(s, 10., 400) <= r.w);
+                number.y -= 4.5;
+                dots += 2.5;
+                num_size = 12.0;
+                let fest = info.festivals().find(|s| ui.p.measure(s, 9.5, 400) <= r.w);
                 let color = if on || col == c.faint {
                     col
                 } else if fest.is_some() {
@@ -578,11 +586,12 @@ fn calendar(ui: &mut Ui, mut a: Rect, _events: usize, fixed: Option<usize>) {
                 } else {
                     c.dim
                 };
-                ui.center(fest.unwrap_or(info.day), rect(r.x, q.y + 15., r.w, 17.), 10., 400, color);
+                ui.center(fest.unwrap_or(info.day), rect(r.x, q.y + 14., r.w, 15.), 9.5, 400, color);
                 detail = lunar_text(&info);
             } else if let Some(o) = st.second(d) {
-                number.y -= 4.5;
-                dots += 2.5;
+                number.y -= 4.0;
+                dots += 2.0;
+                num_size = 12.0;
                 let color = if on || col == c.faint {
                     col
                 } else if o.marked(st.cfg.general.second_calendar) {
@@ -591,16 +600,16 @@ fn calendar(ui: &mut Ui, mut a: Rect, _events: usize, fixed: Option<usize>) {
                     c.dim
                 };
                 // The first of a month says which one it is.
-                let short = if o.first() && ui.p.measure(&o.title, 9.0, 400) <= r.w { &o.title } else { &o.number };
-                ui.center(short, rect(r.x, q.y + 18.0, r.w, 12.0), 9.0, 400, color);
+                let short = if o.first() && ui.p.measure(&o.title, 8.5, 400) <= r.w { &o.title } else { &o.number };
+                ui.center(short, rect(r.x, q.y + 16.0, r.w, 11.0), 8.5, 400, color);
                 detail = o.full.clone();
             }
-            ui.center(&st.day_number(d), number, 13.5, 600, col);
+            ui.center(&st.day_number(d), number, num_size, 600, col);
             let n = st.count(d, 3);
             for k in 0..n {
-                ui.p.circle(q.cx() + (k as f32 - (n as f32 - 1.0) / 2.0) * 5.0, dots, 1.7, if on { c.on_accent } else { c.accent });
+                ui.p.circle(q.cx() + (k as f32 - (n as f32 - 1.0) / 2.0) * 4.5, dots, 1.5, if on { c.on_accent } else { c.accent });
             }
-            let spot = ui.spot(q, &st.long_date(d), 12.0, Act::Day(d));
+            let spot = ui.spot(q, &st.long_date(d), 10.0, Act::Day(d));
             spot.role = Role::Radio(on);
             spot.detail = detail;
         }

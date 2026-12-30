@@ -11,8 +11,8 @@ use smooth_platform::power::Mode;
 use smooth_platform::vpn;
 use std::rc::Rc;
 
-const W: f32 = 396.0;
-const PAD: f32 = 16.0;
+const W: f32 = 328.0;
+const PAD: f32 = 14.0;
 const PER_PAGE: usize = 6;
 const TRAY_PAD: f32 = 12.0;
 const TRAY_CELL: f32 = 42.0;
@@ -219,9 +219,13 @@ fn page_tiles(st: &State) -> Vec<Tile> {
     let end = (start + PER_PAGE).min(all.len());
     all[start..end].to_vec()
 }
-const GRID: (usize, f32) = (3, 74.0);
-const GRID_GAP: f32 = 10.0;
-const DIVIDER: f32 = 22.0;
+const GRID: (usize, f32) = (3, 66.0);
+const TILE_BTN: f32 = 44.0;
+const GRID_GAP: f32 = 8.0;
+const DIVIDER: f32 = 18.0;
+const SLIDER_H: f32 = 36.0;
+const SLIDER_GAP: f32 = 8.0;
+const SLIDER_STEP: f32 = SLIDER_H + SLIDER_GAP;
 /// What so many tiles take up, with the gap below them.
 fn tiles_height(n: usize) -> f32 {
     match n.div_ceil(GRID.0) {
@@ -254,7 +258,7 @@ fn drives_height(st: &State) -> f32 {
 }
 /// The divider and the footer row (battery on left, settings on right).
 fn foot_height(_st: &State) -> f32 {
-    14.0 + 36.0
+    12.0 + 34.0
 }
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
@@ -263,7 +267,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let top = grid_height(st);
             let div = if top > 0.0 { DIVIDER } else { 0.0 };
-            PAD * 2.0 + top + div + sliders * 48.0 + drives_height(st) + foot_height(st)
+            PAD * 2.0 + top + div + sliders * SLIDER_STEP + drives_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
@@ -331,21 +335,21 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 fn win_tile(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, detail: &str, on: Option<bool>, act: Act, more: Option<Act>, inline_chevron: bool) {
     let c = ui.c;
     let lit = on == Some(true);
-    let btn = rect(r.x, r.y, r.w, 48.0);
+    let btn = rect(r.x, r.y, r.w, TILE_BTN);
     if lit {
-        ui.p.fill(btn, 12.0, c.accent);
+        ui.p.fill(btn, 11.0, c.accent);
     } else {
-        ui.plate(btn, 12.0, c.card);
+        ui.plate(btn, 11.0, c.card);
     }
     let ink = if lit { c.on_accent } else { c.text };
     if let Some(m) = more {
         let cut = (btn.w * 0.56).round();
         let left = rect(btn.x, btn.y, cut, btn.h);
         let right = rect(btn.x + cut, btn.y, btn.w - cut, btn.h);
-        ui.p.icon(glyph, left, 16.5, ink);
-        ui.p.fill(rect(btn.x + cut, btn.cy() - 11.0, 1.0, 22.0), 0.5, if lit { c.on_accent.alpha(0.28) } else { c.line });
-        ui.p.icon(g::RIGHT, right, 11.0, if lit { c.on_accent } else { c.dim });
-        let s = ui.spot(left, label, 12.0, act);
+        ui.p.icon(glyph, left, 15.5, ink);
+        ui.p.fill(rect(btn.x + cut, btn.cy() - 10.0, 1.0, 20.0), 0.5, if lit { c.on_accent.alpha(0.28) } else { c.line });
+        ui.p.icon(g::RIGHT, right, 10.5, if lit { c.on_accent } else { c.dim });
+        let s = ui.spot(left, label, 11.0, act);
         s.alt = page(t);
         if !detail.is_empty() {
             s.detail = detail.into();
@@ -354,17 +358,17 @@ fn win_tile(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, detail: &st
         if let Some(v) = on {
             s.role = Role::Toggle(v);
         }
-        let ms = ui.spot(right, &pair(label, tr("more")), 12.0, m);
+        let ms = ui.spot(right, &pair(label, tr("more")), 11.0, m);
         ms.alt = page(t);
     } else {
         if inline_chevron {
-            let group = btn.center(36.0, 24.0);
-            ui.p.icon(glyph, rect(group.x, group.y, 20.0, group.h), 16.5, ink);
-            ui.p.icon(g::RIGHT, rect(group.x + 22.0, group.y, 14.0, group.h), 10.5, if lit { c.on_accent } else { c.dim });
+            let group = btn.center(32.0, 22.0);
+            ui.p.icon(glyph, rect(group.x, group.y, 18.0, group.h), 15.5, ink);
+            ui.p.icon(g::RIGHT, rect(group.x + 20.0, group.y, 12.0, group.h), 10.0, if lit { c.on_accent } else { c.dim });
         } else {
-            ui.p.icon(glyph, btn, 16.5, ink);
+            ui.p.icon(glyph, btn, 15.5, ink);
         }
-        let s = ui.spot(btn, label, 12.0, act);
+        let s = ui.spot(btn, label, 11.0, act);
         s.alt = page(t);
         if !detail.is_empty() {
             s.detail = detail.into();
@@ -374,9 +378,9 @@ fn win_tile(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, detail: &st
             s.role = Role::Toggle(v);
         }
     }
-    let name = rect(r.x + 2.0, btn.bottom() + 5.0, r.w - 4.0, 18.0);
-    let short = if label == tr("Do not disturb") && ui.p.measure(label, 11.5, 400) > name.w { tr("Quiet") } else { label };
-    let size = (11.5 * (name.w - 2.0) / ui.p.measure(short, 11.5, 400).max(1.0)).clamp(9.8, 11.5);
+    let name = rect(r.x + 2.0, btn.bottom() + 4.0, r.w - 4.0, 17.0);
+    let short = if label == tr("Do not disturb") && ui.p.measure(label, 11.0, 400) > name.w { tr("Quiet") } else { label };
+    let size = (11.0 * (name.w - 2.0) / ui.p.measure(short, 11.0, 400).max(1.0)).clamp(9.2, 11.0);
     ui.center(short, name, size, 400, c.text);
 }
 
@@ -536,7 +540,7 @@ fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
 
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let sliders_h = (1 + brightness(st, ui.ctx).is_some() as usize) as f32 * 48.0;
+    let sliders_h = (1 + brightness(st, ui.ctx).is_some() as usize) as f32 * SLIDER_STEP;
     let total_tiles = grid_height(st);
     let div_h = if total_tiles > 0.0 { DIVIDER } else { 0.0 };
     let avail_tiles = (a.h - div_h - sliders_h - drives_height(st) - foot_height(st)).max(0.0);
@@ -544,7 +548,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if area_h > 0.0 {
         let mut area = a.cut_top(area_h);
         if st.mixer {
-            ui.text(tr("Volume mixer"), area.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            ui.text(tr("Volume mixer"), area.cut_top(26.0).inset(4.0, 0.0), 12.0, 600, c.dim);
             area.cut_bottom(6.0);
             ui.out.body = Some((area, session_height(st)));
         } else {
@@ -552,8 +556,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
             let total_pages = pages(st);
             let cur = st.quick_page.min(total_pages - 1);
             if total_pages > 1 {
-                let strip = area.cut_right(16.0);
-                area.cut_right(6.0);
+                let strip = area.cut_right(14.0);
+                area.cut_right(5.0);
                 pager(ui, strip, cur, total_pages);
             }
             let page_h = tiles_height(page_tiles(st).len());
@@ -563,18 +567,18 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.p.fill(rect(d.x, d.cy(), d.w, 1.0), 0.0, c.line);
     }
     if let Some(s) = brightness(st, ui.ctx) {
-        let r = a.cut_top(38.0);
+        let r = a.cut_top(SLIDER_H);
         ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
         level(ui, r, s.level, &percent(s.level));
-        a.cut_top(10.0);
+        a.cut_top(SLIDER_GAP);
     }
-    let mut volume = a.cut_top(38.0);
-    let button = volume.cut_right(38.0);
+    let mut volume = a.cut_top(SLIDER_H);
+    let button = volume.cut_right(SLIDER_H);
     volume.cut_right(6.0);
     let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
     ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
     level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
-    a.cut_top(10.0);
+    a.cut_top(SLIDER_GAP);
 
     let label = tr("Volume mixer");
     let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::SLIDERS }, label, Act::Mixer);
@@ -596,27 +600,27 @@ fn main(ui: &mut Ui, mut a: Rect) {
             a.cut_top(8.0);
         }
     }
-    let sep = a.cut_top(14.0);
-    ui.p.fill(rect(sep.x, sep.y + 4.0, sep.w, 1.0), 0.0, c.line);
-    let mut foot = a.cut_top(36.0);
-    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    let sep = a.cut_top(12.0);
+    ui.p.fill(rect(sep.x, sep.y + 3.0, sep.w, 1.0), 0.0, c.line);
+    let mut foot = a.cut_top(34.0);
+    ui.icon_button(foot.cut_right(34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     if let Some(b) = &st.battery {
-        ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, battery_color(b, &c, c.text));
+        ui.p.icon(battery_glyph(b), foot.cut_left(22.0), 16.5, battery_color(b, &c, c.text));
         foot.cut_left(6.0);
         let left = b.minutes.filter(|_| super::charge::lowest(st).is_empty()).map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
         let text = smooth_core::i18n::percent(b.percent) + &left;
-        let w = ui.p.measure(&text, 12.5, 400) + 2.0;
-        ui.text(&text, foot.cut_left(w), 12.5, 400, c.text);
-        foot.cut_left(14.0);
+        let w = ui.p.measure(&text, 12.0, 400) + 2.0;
+        ui.text(&text, foot.cut_left(w), 12.0, 400, c.text);
+        foot.cut_left(12.0);
     }
     if !super::charge::lowest(st).is_empty() {
         super::charge::wireless(ui, foot);
     } else if let Some(m) = st.in_use.microphone.first() {
-        ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
+        ui.p.icon(g::MIC, foot.cut_left(18.0), 13.5, c.warn);
         foot.cut_left(6.0);
         let name = st.app_name(m);
         let whole = tr("{} is listening").replace("{}", &name);
-        ui.text(if ui.p.measure(&whole, 12.5, 400) <= foot.w { &whole } else { &name }, foot, 12.5, 400, c.dim);
+        ui.text(if ui.p.measure(&whole, 12.0, 400) <= foot.w { &whole } else { &name }, foot, 12.0, 400, c.dim);
     }
 }
 
@@ -661,7 +665,7 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     head(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))));
     let mut foot = a.cut_bottom(36.0);
     if on {
-        let refresh = foot.cut_left(132.0);
+        let refresh = foot.cut_left(108.0);
         foot.cut_left(8.0);
         if st.net.scanning {
             ui.button(refresh, None, tr("Refreshing…"), Kind::Quiet, Act::None).glow = None;
@@ -1087,7 +1091,7 @@ mod tests {
                 let (area, whole) = page_out.body.unwrap();
                 let grid = easel.draw(&st, ctx, (area.w, whole), |ui| body(ui, Quick::Main));
                 let expected = (n - p * PER_PAGE).min(PER_PAGE);
-                let btns = grid.spots.iter().filter(|s| s.r.h == 48.0).count();
+                let btns = grid.spots.iter().filter(|s| s.r.h == TILE_BTN).count();
                 assert!(btns >= expected, "page {p} of {n}: expected at least {expected} button spots, got {btns}");
                 seen += expected;
             }
@@ -1096,7 +1100,7 @@ mod tests {
         // On a low screen they scroll cleanly inside body, and the footer stays in reach.
         st.cfg.quick.tiles = smooth_core::config::QuickCfg::default().tiles;
         st.quick_page = 0;
-        let ctx = screen(300.0);
+        let ctx = screen(240.0);
         let (w, h) = size(&st, ctx, Quick::Main);
         let out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));
         assert_eq!(out.spots.last().unwrap().r.bottom(), h - PAD);
