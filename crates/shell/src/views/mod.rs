@@ -197,6 +197,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Quick(Quick::Main) => ("quick-main".into(), format!("p{}-m{}", st.quick_page, st.mixer)),
         What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
@@ -242,7 +243,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
     let round = match what {
         What::Compact | What::Island(_) => (w.min(h) / 2.0).min(24.0),
-        What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
+        What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,

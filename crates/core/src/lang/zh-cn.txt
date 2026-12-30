@@ -1089,3 +1089,6 @@ Soft cream = 浅米暖
 Mist = 雾灰
 Charcoal = 深炭灰
 Live captions = 实时字幕
+Nearby sharing = 就近共享
+Previous page = 上一页
+Next page = 下一页

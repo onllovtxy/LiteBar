@@ -267,6 +267,7 @@ pub enum Tile {
     Project,
     Accessibility,
     LiveCaptions,
+    NearbyShare,
 }
 
 impl Tile {
@@ -277,20 +278,21 @@ impl Tile {
         Tile::Accessibility,
         Tile::BatterySaver,
         Tile::LiveCaptions,
+        Tile::NightLight,
+        Tile::Hotspot,
+        Tile::NearbyShare,
+        Tile::Cast,
+        Tile::Project,
+        Tile::Vpn,
         Tile::Sound,
         Tile::Power,
-        Tile::Vpn,
         Tile::Quiet,
         Tile::Focus,
         Tile::Theme,
         Tile::Screenshot,
         Tile::ColourPicker,
-        Tile::NightLight,
         Tile::DarkMode,
-        Tile::Hotspot,
         Tile::Microphones,
-        Tile::Cast,
-        Tile::Project,
     ];
     /// The wide ones come first, and also say how things stand.
     pub fn wide(self) -> bool {
@@ -841,10 +843,9 @@ impl Bar {
     pub const GROWTH_MAX: f32 = 1.8;
     pub const RECENT_MAX: u8 = 5;
 
-    /// Whether panels open beside the bar and leave the islands where they are. Next to an upright one they always do: most
-    /// are so high that hardly an island would keep its place.
+    /// Panels always float above the taskbar like native Windows 11 flyouts without covering or shifting bar islands.
     pub fn floats(&self) -> bool {
-        self.floating_panels || self.edge.upright()
+        true
     }
     /// How far an icon really grows: big ones have less room before they lie on their neighbours.
     pub fn grows(&self) -> f32 {
@@ -1232,7 +1233,7 @@ impl Default for Bar {
             all_screens: true,
             screens: BTreeMap::new(),
             apps_on: AppsOn::Everywhere,
-            floating_panels: false,
+            floating_panels: true,
             hide: Hide::Never,
             hide_delay_ms: 400,
             edge_glow: true,
@@ -1290,7 +1291,7 @@ impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
         Self {
-            tiles: vec![Network, Bluetooth, Airplane, Accessibility, BatterySaver, LiveCaptions],
+            tiles: vec![Network, Bluetooth, Airplane, Accessibility, BatterySaver, LiveCaptions, NightLight, Hotspot, NearbyShare, Cast, Project, Vpn],
             percent: false,
             all_screens: false,
             chime: false,
@@ -1502,11 +1503,12 @@ impl Config {
                 };
             }
         }
-        // Migrate untouched upstream default quick tiles to the Windows 11 6-tile set.
+        // Migrate untouched upstream or previous 6-tile default quick tiles to the 2-page Windows 11 set.
         {
             use Tile::*;
-            let old = [Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility];
-            if c.quick.tiles == old {
+            let old_upstream = [Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility];
+            let old_single_page = [Network, Bluetooth, Airplane, Accessibility, BatterySaver, LiveCaptions];
+            if c.quick.tiles == old_upstream || c.quick.tiles == old_single_page {
                 c.quick.tiles = QuickCfg::default().tiles;
             }
         }
@@ -1895,8 +1897,8 @@ seconds = 0
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
-        c.bar.floating_panels = true;
+        assert!(Config::parse("[bar]\nall_screens = false").bar.floating_panels);
+        c.bar.floating_panels = false;
         assert!(c.bar.order.contains(&Island::ShowDesktop));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.pins = Some(vec![]);

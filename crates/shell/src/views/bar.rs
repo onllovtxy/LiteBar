@@ -479,26 +479,11 @@ fn cell(slot: Rect, edge: Edge, long: f32, deep: f32) -> Rect {
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let ((pins, visible), arrow) = (pinned_tray(st, ctx), st.cfg.bar.tray_arrow);
-    let others = !other_tray(st, ctx).is_empty();
-    if pins.is_empty() && !others {
+    if pins.is_empty() {
         return;
     }
     let edge = edge(st);
     f.gap(5.0);
-    if others {
-        f.add(28.0, |ui, r| {
-            let q = cell(r, edge, 28.0, 32.0);
-            // To where they open.
-            let way = match edge {
-                Edge::Bottom => g::UP,
-                Edge::Top => g::DOWN,
-                Edge::Left => g::RIGHT,
-                Edge::Right => g::LEFT,
-            };
-            ui.p.icon(way, q, 11.0, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray))).alt = Act::Open(What::Quick(Quick::Tray));
-        });
-    }
     for &i in &pins[..visible] {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
@@ -506,7 +491,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = cell(r, edge, 36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Quick(Quick::Main)));
+            ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray)));
         });
     }
     f.gap(5.0);
@@ -628,8 +613,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                 };
                 f.add(28.0, |ui, r| {
                     let q = cell(r, edge, 28.0, 32.0);
+                    if st.tray_open {
+                        ui.plate(q, 12.0, ui.c.track);
+                    }
                     ui.p.icon(way, q, 11.0, c.text);
-                    let s = ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray)));
+                    let s = ui.spot(q, tr("In the background"), 12.0, Act::Toggle(What::Widget(Island::Tray)));
                     s.alt = Act::Open(What::Quick(Quick::Tray));
                     s.tip = Some(tr("In the background").into());
                 });

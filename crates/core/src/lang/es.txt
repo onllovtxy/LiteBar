@@ -1093,3 +1093,6 @@ Soft cream = Soft cream
 Mist = Mist
 Charcoal = Charcoal
 Live captions = Live captions
+Nearby sharing = Nearby sharing
+Previous page = Previous page
+Next page = Next page

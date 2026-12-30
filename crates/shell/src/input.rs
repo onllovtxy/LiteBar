@@ -1311,6 +1311,24 @@ impl App {
             }
             return;
         }
+        let quick_grid = self.screens[n]
+            .surface(slot)
+            .filter(|s| s.what == What::Quick(Quick::Main) && !self.st.mixer && s.page.out.quick_grid.zip(s.local(x, y)).is_some_and(|(r, (x, y))| r.contains(x, y)));
+        if quick_grid.is_some() {
+            let pages = crate::views::quick::pages(&self.st);
+            if pages > 1 {
+                let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
+                if steps != 0 {
+                    let now = self.st.quick_page.min(pages - 1);
+                    let next = (now as isize - steps as isize).clamp(0, pages as isize - 1) as usize;
+                    if next != now {
+                        self.st.quick_page = next;
+                        self.dirty |= topic::VIEW;
+                    }
+                }
+                return;
+            }
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let (what, at) = (s.what.clone(), s.local(x, y));
             s.page.scroll(cx, &what, at, turn)

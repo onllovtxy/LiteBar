@@ -340,6 +340,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        "quick-page2" => {
+            st.quick_page = 1;
+            What::Quick(Quick::Main)
+        }
         "quick-drives" | "quick-drives-open" => {
             st.drives_open = name.ends_with("-open");
             st.cfg.quick.drives = true;
@@ -838,6 +842,10 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
 }
 /// Where that would be opened from: its island, or one of the apps.
 fn source(st: &State, sh: &Shared, mut ctx: Ctx, w: &What) -> Rect {
+    if *w == What::Widget(Island::Tray) {
+        let all = layout::islands(st, sh, &mut ctx, None);
+        return layout::anchored(w, Rect::default(), &all);
+    }
     let owner = overlay::panel_owner(w).filter(|_| *w != What::Start).unwrap_or(Island::Apps);
     let r = layout::islands(st, sh, &mut ctx, None).into_iter().find(|i| i.0 == owner).map_or(Rect::default(), |i| i.1);
     if owner != Island::Apps {

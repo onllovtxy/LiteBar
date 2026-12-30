@@ -11,8 +11,12 @@ use smooth_platform::power::Mode;
 use smooth_platform::vpn;
 use std::rc::Rc;
 
-const W: f32 = 384.0;
+const W: f32 = 396.0;
 const PAD: f32 = 16.0;
+const PER_PAGE: usize = 6;
+const TRAY_PAD: f32 = 12.0;
+const TRAY_CELL: f32 = 42.0;
+const TRAY_GAP: f32 = 8.0;
 /// Where Windows has its Bluetooth devices, and pairs new ones.
 const DEVICES: &str = "ms-settings:bluetooth";
 
@@ -40,14 +44,21 @@ pub(super) fn toggle_hidden(key: String) -> Act {
 }
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
+    tray_tile(ui, i, q, false);
+}
+fn tray_tile(ui: &mut Ui, i: usize, q: Rect, card: bool) {
     let (tip, key) = (tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
+    if card {
+        ui.plate(q, 12.0, ui.c.card);
+    }
     if ui.st.tray_drag.as_ref().is_some_and(|d| d.key == key) {
         // It hangs on the pointer, and this is where it would go.
         ui.p.fill(q.center(26.0, 26.0), 9.0, ui.c.track);
     } else {
-        ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+        let icon = if card { 18.0 } else { 16.0 };
+        ui.picture(&IconRef::File(format!("tray:{i}")), q.center(icon, icon));
     }
-    let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
+    let s = ui.spot(q, &tip, if card { 12.0 } else { 11.0 }, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
     s.drag = Some(key);
@@ -64,10 +75,14 @@ fn icons_behind_the_arrow_take_no_more_room_than_they_need() {
 pub fn tray_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = super::bar::other_tray(st, ctx).len();
     if n == 0 {
-        return (168.0, 56.0);
+        return (176.0, 62.0);
     }
     let cols = across(n);
-    (cols as f32 * 44.0 + 20.0, n.div_ceil(cols) as f32 * 44.0 + 20.0)
+    let rows = n.div_ceil(cols);
+    (
+        TRAY_PAD * 2.0 + cols as f32 * TRAY_CELL + cols.saturating_sub(1) as f32 * TRAY_GAP,
+        TRAY_PAD * 2.0 + rows as f32 * TRAY_CELL + rows.saturating_sub(1) as f32 * TRAY_GAP,
+    )
 }
 pub fn tray_panel(ui: &mut Ui) {
     let icons = super::bar::other_tray(ui.st, ui.ctx);
@@ -75,11 +90,14 @@ pub fn tray_panel(ui: &mut Ui) {
         ui.center(tr("No tray icons"), ui.p.area(), 12.5, 400, ui.c.dim);
         return;
     }
-    let mut a = ui.p.area().inset(10.0, 10.0);
+    let mut a = ui.p.area().inset(TRAY_PAD, TRAY_PAD);
     let cols = across(icons.len());
-    for row in icons.chunks(cols) {
-        for (i, r) in row.iter().zip(a.cut_top(44.0).columns(cols, 0.0)) {
-            tray_icon(ui, *i, r.center(40.0, 40.0));
+    for (idx, row) in icons.chunks(cols).enumerate() {
+        if idx > 0 {
+            a.cut_top(TRAY_GAP);
+        }
+        for (i, r) in row.iter().zip(a.cut_top(TRAY_CELL).columns(cols, TRAY_GAP)) {
+            tray_tile(ui, *i, r, true);
         }
     }
 }
@@ -153,6 +171,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Project => (g::SCREEN, tr("Project")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
         Tile::LiveCaptions => (g::CAPTIONS, tr("Live captions")),
+        Tile::NearbyShare => (g::SHARE, tr("Nearby sharing")),
     }
 }
 /// Where a right click leads: to the page Windows has for it, or else to the list of tiles.
@@ -171,6 +190,7 @@ fn page(t: Tile) -> Act {
         Tile::Project => "ms-settings:display",
         Tile::Accessibility => "ms-settings:easeofaccess",
         Tile::LiveCaptions => "ms-settings:easeofaccess-closedcaptioning",
+        Tile::NearbyShare => "ms-settings:crossdevice",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
     Act::Url(page.into())
@@ -183,6 +203,22 @@ pub fn useful(_st: &State, _t: Tile) -> bool {
 fn shown_tiles(st: &State) -> Vec<Tile> {
     st.cfg.quick.tiles.iter().copied().filter(|t| useful(st, *t)).collect()
 }
+/// How many 6-tile pages quick settings currently has.
+pub fn pages(st: &State) -> usize {
+    shown_tiles(st).len().div_ceil(PER_PAGE).max(1)
+}
+/// The tiles shown on the active page.
+fn page_tiles(st: &State) -> Vec<Tile> {
+    let all = shown_tiles(st);
+    if all.is_empty() {
+        return all;
+    }
+    let count = all.len().div_ceil(PER_PAGE);
+    let cur = st.quick_page.min(count - 1);
+    let start = cur * PER_PAGE;
+    let end = (start + PER_PAGE).min(all.len());
+    all[start..end].to_vec()
+}
 const GRID: (usize, f32) = (3, 74.0);
 const GRID_GAP: f32 = 10.0;
 const DIVIDER: f32 = 22.0;
@@ -194,9 +230,9 @@ fn tiles_height(n: usize) -> f32 {
     }
 }
 fn grid_height(st: &State) -> f32 {
-    let h = tiles_height(shown_tiles(st).len());
+    let h = tiles_height(shown_tiles(st).len().min(PER_PAGE));
     if st.mixer {
-        h.max(tiles_height(6))
+        h.max(tiles_height(PER_PAGE))
     } else {
         h
     }
@@ -410,6 +446,9 @@ fn grid_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::LiveCaptions => {
             win_tile(ui, r, t, g::CAPTIONS, tr("Live captions"), "", None, Act::Url(smooth_platform::util::system("LiveCaptions.exe")), None, false);
         }
+        Tile::NearbyShare => {
+            win_tile(ui, r, t, g::SHARE, tr("Nearby sharing"), "", None, page(t), None, false);
+        }
         _ => {
             let (mut glyph, mut name) = tile(t);
             let (on, act) = match t {
@@ -443,7 +482,7 @@ fn grid_tile(ui: &mut Ui, r: Rect, t: Tile) {
 }
 
 fn grid_tiles(ui: &mut Ui, mut a: Rect) {
-    let all = shown_tiles(ui.st);
+    let all = page_tiles(ui.st);
     for (idx, row) in all.chunks(GRID.0).enumerate() {
         if idx > 0 {
             a.cut_top(GRID_GAP);
@@ -451,6 +490,33 @@ fn grid_tiles(ui: &mut Ui, mut a: Rect) {
         for (t, r) in row.iter().zip(a.cut_top(GRID.1).columns(GRID.0, GRID_GAP)) {
             grid_tile(ui, r, *t);
         }
+    }
+}
+
+/// Vertical page indicator (dots + up/down triangles) on the right side of the Quick Settings tile grid.
+fn pager(ui: &mut Ui, r: Rect, page: usize, total: usize) {
+    let c = ui.c;
+    let dot_h = 12.0;
+    let dots_h = total as f32 * dot_h;
+    let dots_top = (r.cy() - dots_h / 2.0).round();
+    if page > 0 {
+        let up = rect(r.x, (dots_top - 22.0).max(r.y), r.w, 18.0);
+        ui.p.icon(g::CARET_UP, up, 8.5, c.dim);
+        let s = ui.spot(up, tr("Previous page"), 6.0, Act::QuickPage(page - 1));
+        s.tip = Some(tr("Previous page").into());
+    }
+    for p in 0..total {
+        let dot = rect(r.x, dots_top + p as f32 * dot_h, r.w, dot_h);
+        let active = p == page;
+        ui.p.circle(dot.cx(), dot.cy(), if active { 3.2 } else { 2.2 }, if active { c.text.alpha(0.62) } else { c.faint });
+        let s = ui.spot(dot, &format!("{}/{}", p + 1, total), 6.0, Act::QuickPage(p));
+        s.role = Role::Radio(active);
+    }
+    if page + 1 < total {
+        let down = rect(r.x, (dots_top + dots_h + 4.0).min(r.bottom() - 18.0), r.w, 18.0);
+        ui.p.icon(g::CARET_DOWN, down, 8.5, c.dim);
+        let s = ui.spot(down, tr("Next page"), 6.0, Act::QuickPage(page + 1));
+        s.tip = Some(tr("Next page").into());
     }
 }
 
@@ -481,10 +547,17 @@ fn main(ui: &mut Ui, mut a: Rect) {
             ui.text(tr("Volume mixer"), area.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             area.cut_bottom(6.0);
             ui.out.body = Some((area, session_height(st)));
-        } else if area.h < total_tiles - 1.0 {
-            ui.out.body = Some((area, total_tiles));
         } else {
-            grid_tiles(ui, area);
+            ui.out.quick_grid = Some(area);
+            let total_pages = pages(st);
+            let cur = st.quick_page.min(total_pages - 1);
+            if total_pages > 1 {
+                let strip = area.cut_right(16.0);
+                area.cut_right(6.0);
+                pager(ui, strip, cur, total_pages);
+            }
+            let page_h = tiles_height(page_tiles(st).len());
+            ui.out.body = Some((area, page_h.max(area.h)));
         }
         let d = a.cut_top(DIVIDER);
         ui.p.fill(rect(d.x, d.cy(), d.w, 1.0), 0.0, c.line);
@@ -979,7 +1052,9 @@ mod tests {
         st.cfg.quick.tiles = vec![Tile::Project];
         let ctx = screen(1080.0);
         let out = Easel::new().draw(&st, ctx, size(&st, ctx, Quick::Main), |ui| draw(ui, Quick::Main));
-        let spot = out.spots.iter().find(|s| s.label == tr("Project")).unwrap();
+        let (area, whole) = out.body.unwrap();
+        let grid = Easel::new().draw(&st, ctx, (area.w, whole), |ui| body(ui, Quick::Main));
+        let spot = grid.spots.iter().find(|s| s.label == tr("Project")).unwrap();
         assert!(matches!(spot.role, Role::Button));
         assert!(matches!(&spot.act, Act::Url(path) if path == &smooth_platform::util::system("DisplaySwitch.exe")));
         assert!(matches!(&spot.alt, Act::Url(url) if url == "ms-settings:display"));
@@ -993,16 +1068,35 @@ mod tests {
         let ctx = screen(1080.0);
         for n in 0..=Tile::ALL.len() {
             st.cfg.quick.tiles = Tile::ALL[..n].to_vec();
+            st.quick_page = 0;
             let (w, h) = size(&st, ctx, Quick::Main);
             let out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));
-            // Whatever is chosen, the last row ends where the panel does.
+            // Whatever is chosen, the last row ends where the panel does, and the panel stays capped at 2 tile rows.
             assert_eq!(out.spots.iter().map(|s| s.r.bottom()).fold(0.0, f32::max), h - PAD);
-            let slider = out.spots.iter().find(|s| matches!(s.act, Act::Slide(Slide::Volume))).unwrap().r;
-            let above = out.spots.iter().filter(|s| s.r.bottom() <= slider.y && s.r.h == 48.0).count();
-            assert!(above >= n);
+            if n == 0 {
+                assert!(out.body.is_none());
+                continue;
+            }
+            let total_pages = pages(&st);
+            assert_eq!(total_pages, n.div_ceil(PER_PAGE));
+            assert_eq!(out.spots.iter().any(|s| matches!(s.act, Act::QuickPage(1))), total_pages > 1);
+            let mut seen = 0;
+            for p in 0..total_pages {
+                st.quick_page = p;
+                let page_out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));
+                let (area, whole) = page_out.body.unwrap();
+                let grid = easel.draw(&st, ctx, (area.w, whole), |ui| body(ui, Quick::Main));
+                let expected = (n - p * PER_PAGE).min(PER_PAGE);
+                let btns = grid.spots.iter().filter(|s| s.r.h == 48.0).count();
+                assert!(btns >= expected, "page {p} of {n}: expected at least {expected} button spots, got {btns}");
+                seen += expected;
+            }
+            assert_eq!(seen, n);
         }
-        // On a low screen they are in a list, and the row below stays in reach.
-        let ctx = screen(420.0);
+        // On a low screen they scroll cleanly inside body, and the footer stays in reach.
+        st.cfg.quick.tiles = smooth_core::config::QuickCfg::default().tiles;
+        st.quick_page = 0;
+        let ctx = screen(300.0);
         let (w, h) = size(&st, ctx, Quick::Main);
         let out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));
         assert_eq!(out.spots.last().unwrap().r.bottom(), h - PAD);

@@ -259,7 +259,7 @@ fn inset(st: &State, monitor: isize) -> f32 {
 /// How tall a panel of an island can be.
 pub fn room(st: &State, ctx: Ctx) -> f32 {
     // Beside an upright bar it has all of the height.
-    let over_the_bar = st.cfg.bar.floating_panels && !st.cfg.bar.edge.upright();
+    let over_the_bar = st.cfg.bar.floats() && !st.cfg.bar.edge.upright();
     ctx.h - if over_the_bar { inset(st, ctx.monitor) + MARGIN } else { 24.0 }
 }
 /// The same island expands in place or anchors the floating widget.
@@ -273,10 +273,20 @@ pub fn widget_owner(what: &What) -> Option<Island> {
 }
 /// Opening one panel closes the one before, which can move its island.
 pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
-    if *what == What::Widget(Island::Tray) && from.w == 0.0 {
-        if let Some(s) = places.iter().find(|p| p.0 == Island::Status).map(|p| p.1) {
-            return rect(s.x, s.y, 32.0, s.h);
+    if *what == What::Widget(Island::Tray) {
+        if from.w > 0.0 {
+            return from;
         }
+        if let Some(s) = places.iter().find(|p| p.0 == Island::Status).map(|p| p.1) {
+            return rect(s.x + 6.0, s.y, 28.0, s.h);
+        }
+        if let Some(t) = places.iter().find(|p| p.0 == Island::Tray).map(|p| p.1) {
+            return rect(t.x + 5.0, t.y, 28.0, t.h);
+        }
+        return from;
+    }
+    if matches!(what, What::Quick(_)) {
+        return places.iter().find(|p| p.0 == Island::Status).map_or(from, |p| p.1);
     }
     let Some(island) = widget_owner(what) else { return from };
     places.iter().find(|p| p.0 == island).map_or(from, |p| p.1)
@@ -529,7 +539,7 @@ mod tests {
         assert!(!others.contains(&0) && others.contains(&1) && others.contains(&29));
         st.cfg.bar.tray_pins.clear();
         assert_eq!(bar::other_tray(&st, ctx).len(), 30);
-        assert!(bar::size(&st, &sh, ctx, Island::Tray).0 > 0.0);
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Tray).0, 0.0);
         for i in 1..=30 {
             st.cfg.bar.toggle_tray_hidden(&format!("app:chat:{i}"));
         }

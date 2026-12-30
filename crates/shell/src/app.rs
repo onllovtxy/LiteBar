@@ -2983,6 +2983,18 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
+            if what == What::Widget(Island::Tray) {
+                for slot in [Slot::Bar(Island::Status), Slot::Bar(Island::Tray)] {
+                    if let Some(bar) = s.surface(slot) {
+                        if let Some(b) = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if *w == What::Widget(Island::Tray))) {
+                            return Some(b.r.offset(bar.rect.x, bar.rect.y));
+                        }
+                    }
+                }
+                if let Some(status) = s.island(Island::Status) {
+                    return Some(rect(status.x + 6.0, status.y, 28.0, status.h));
+                }
+            }
             if !floats(&self.st, &what) {
                 return Some(s.island(island).unwrap_or_else(|| s.anchor(&self.st)));
             }
@@ -3114,6 +3126,7 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
+                        self.st.quick_page = 0;
                         self.look_for_drives();
                         self.st.all_dark = util::all_dark();
                         // Until it is written down, our own change is the newer one.

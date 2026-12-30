@@ -115,6 +115,19 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
         What::Menu(_) => layout::at(st, ctx, p.from.x, p.from.y, s),
         // Magnified apps reach above the bar.
         What::Tip(_) => layout::above(st, ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+        What::Widget(Island::Tray) => layout::popover(st, ctx, p.from, s),
+        What::Quick(_) | What::Calendar => {
+            let mut r = layout::popover(st, ctx, p.from, s);
+            if !st.cfg.bar.edge.upright() {
+                let far = ctx.w - layout::MARGIN;
+                if !st.rtl && p.from.right() >= far - 48.0 {
+                    r.x = (p.from.right() - r.w).clamp(layout::MARGIN, (far - r.w).max(layout::MARGIN));
+                } else if st.rtl && p.from.x <= layout::MARGIN + 48.0 {
+                    r.x = p.from.x.clamp(layout::MARGIN, (far - r.w).max(layout::MARGIN));
+                }
+            }
+            r
+        }
         w if floats(st, w) => layout::popover(st, ctx, p.from, s),
         _ => layout::above(st, ctx, p.from, s, 10.0),
     }
@@ -1756,18 +1769,22 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.cfg.search.start_at = StartAt::Pill;
-        for floating in [false, true, false] {
+        for floating in [false, true] {
             st.cfg.bar.floating_panels = floating;
             for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update] {
-                assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
+                assert_eq!(grows_from(&st, &what), None);
+                assert!(floats(&st, &what));
             }
-            for what in [What::Quick(Quick::Main), What::Weather] {
-                assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Status));
+            for what in [What::Quick(Quick::Main), What::Calendar, What::Weather] {
+                assert_eq!(grows_from(&st, &what), None);
+                assert!(floats(&st, &what));
             }
             for i in [Island::Memory, Island::Cpu, Island::Gpu, Island::Disk, Island::Network, Island::Github, Island::ScreenTime, Island::Wallpaper] {
-                assert_eq!(grows_from(&st, &What::Widget(i)), (!floating).then_some(i), "{i:?}");
+                assert_eq!(grows_from(&st, &What::Widget(i)), None, "{i:?}");
+                assert!(floats(&st, &What::Widget(i)), "{i:?}");
             }
             assert_eq!(grows_from(&st, &What::Widget(Island::Apps)), None);
+            assert_eq!(grows_from(&st, &What::Widget(Island::Tray)), None);
             assert_eq!(grows_from(&st, &What::Windows("app".into())), None);
         }
         // An upright bar is too narrow to grow into a panel.
@@ -1775,6 +1792,29 @@ mod tests {
             st.cfg.bar.edge = edge;
             assert_eq!([What::Home, What::Quick(Quick::Main), What::Widget(Island::Cpu)].map(|w| grows_from(&st, &w)), [None; 3]);
         }
+    }
+    #[test]
+    fn win11_popups_float_above_bar_and_tray_stays_over_arrow() {
+        let sh = Gfx::fonts().unwrap();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.bar.arrange(smooth_core::config::Layout::Windows);
+        let ctx = Ctx { apps: 8, monitor: 0, w: 1920.0, h: 1080.0 };
+        let status = rect(1600.0, 1032.0, 312.0, 40.0);
+        let arrow = rect(1606.0, 1036.0, 28.0, 32.0);
+        let places = vec![(Island::Pill, rect(8.0, 1032.0, 180.0, 40.0)), (Island::Status, status)];
+
+        for what in [What::Quick(Quick::Main), What::Calendar] {
+            let from = layout::anchored(&what, status, &places);
+            let r = place_of(&st, &sh, ctx, &Panel { what: what.clone(), monitor: 0, from }, None);
+            assert!(r.bottom() <= status.y - 10.0, "{what:?} must stay above taskbar: {r:?}");
+            assert!((r.right() - status.right()).abs() < 0.5, "{what:?} aligns flush right with Status: {r:?}");
+        }
+
+        let tray_from = layout::anchored(&What::Widget(Island::Tray), arrow, &places);
+        let tray = place_of(&st, &sh, ctx, &Panel { what: What::Widget(Island::Tray), monitor: 0, from: tray_from }, None);
+        assert!(tray.bottom() <= status.y - 10.0, "tray must float above taskbar: {tray:?}");
+        assert!((tray.cx() - arrow.cx()).abs() < 1.0, "tray must center over arrow on the right, not jump left: {tray:?}");
     }
     #[test]
     fn a_pill_never_lies_on_what_is_open_beside_an_upright_bar() {
@@ -1821,12 +1861,12 @@ mod tests {
     fn start_opens_where_it_is_told_to() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
-        for (floating, edge) in [(false, Edge::Bottom), (true, Edge::Bottom), (true, Edge::Left)] {
-            (st.cfg.bar.floating_panels, st.cfg.bar.edge) = (floating && !edge.upright(), edge);
+        for edge in [Edge::Bottom, Edge::Left] {
+            st.cfg.bar.edge = edge;
             for at in [StartAt::Pill, StartAt::Middle, StartAt::Button] {
                 st.cfg.search.start_at = at;
-                assert_eq!(floats(&st, &What::Start), floating || at != StartAt::Pill);
-                assert_eq!(floats(&st, &What::Home), floating, "the others do not care");
+                assert!(floats(&st, &What::Start));
+                assert!(floats(&st, &What::Home));
             }
         }
     }

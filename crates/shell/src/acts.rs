@@ -137,7 +137,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (floats(&self.st, &w) || matches!(w, What::Widget(smooth_core::config::Island::Apps | smooth_core::config::Island::Tray))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -628,6 +628,10 @@ impl App {
             Act::Mixer => {
                 self.st.mixer ^= true;
                 self.dirty |= topic::SOUND;
+            }
+            Act::QuickPage(p) => {
+                self.st.quick_page = p;
+                self.dirty |= topic::VIEW;
             }
             Act::Mute => {
                 self.st.sound.muted ^= true;
