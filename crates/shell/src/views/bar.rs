@@ -1338,30 +1338,30 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         Pill::Toast => {
             let Some(t @ Toast { note: n, to, .. }) = &st.toast else { return };
             let file = if let To::File(p) = to { Some(p) } else { None };
-            f.gap(16.0);
+            f.gap(12.0);
             f.add(32.0, |ui, r| super::note::face(ui, t, r));
-            f.gap(13.0);
+            f.gap(10.0);
             let body = n.body.replace('\n', " · ");
-            let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 10.0).min(165.0));
-            let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+            let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 8.0).min(84.0));
+            let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(110.0, 176.0).ceil() + 2.0;
             f.add(w, |ui, r| {
                 ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(r.x, 11.0, r.w, 20.0), 13.5);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
-            f.gap(8.0);
+            f.gap(6.0);
             if let Some(p) = file {
-                f.add(30.0, |ui, r| {
-                    ui.icon_button(r.center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+                f.add(28.0, |ui, r| {
+                    ui.icon_button(r.center(26.0, 26.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
                 });
             }
             if let Some((label, name, act, w)) = super::note::extra(f.sh, t) {
                 f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, act).label = name.into());
                 f.gap(6.0);
             }
-            f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+            f.add(28.0, |ui, r| {
+                ui.icon_button(r.center(26.0, 26.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
             });
-            f.gap(12.0);
+            f.gap(10.0);
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };

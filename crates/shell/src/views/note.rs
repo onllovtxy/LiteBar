@@ -7,10 +7,10 @@ use smooth_core::color::Color;
 use smooth_core::i18n::{pair, tr};
 use smooth_core::{rect, Rect};
 
-const W: f32 = 360.0;
+const W: f32 = 280.0;
 /// Where the words begin, and how wide they may be.
-const X: f32 = 66.0;
-const WORDS: f32 = W - X - 18.0;
+const X: f32 = 56.0;
+const WORDS: f32 = W - X - 14.0;
 const TOP: f32 = 54.0;
 /// Four lines.
 const MOST: f32 = 68.0;
@@ -67,15 +67,15 @@ pub fn draw(ui: &mut Ui) {
     let s = ui.spot(a, &label, super::radius(st, &What::Note, (a.w, a.h)), act);
     s.take = super::bar::offered(st);
     s.alt = about(st, n, t.to == To::Flash).unwrap_or(Act::None);
-    face(ui, t, rect(16.0, 16.0, 36.0, 36.0));
-    ui.text(&n.app, rect(X, 13.0, WORDS - 58.0, 17.0), 11.5, 400, c.faint);
+    face(ui, t, rect(12.0, 14.0, 34.0, 34.0));
+    ui.text(&n.app, rect(X, 13.0, WORDS - 42.0, 17.0), 11.5, 400, c.faint);
     ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(X, 31.0, WORDS, 20.0), 13.5);
     ui.p.text(&n.body, rect(X, TOP, WORDS, a.h - TOP - 14.0), TextStyle { size: 12.5, weight: 400, align: Align::Left, color: c.dim, wrap: true });
     if let Some((label, name, act, w)) = extra(ui.p.shared(), t) {
-        ui.button(rect(a.w - w - 14.0, a.h - 42.0, w, 28.0), None, &label, Kind::Normal, act).label = name.into();
+        ui.button(rect(a.w - w - 12.0, a.h - 42.0, w, 28.0), None, &label, Kind::Normal, act).label = name.into();
     }
-    ui.icon_button(rect(a.w - 38.0, 8.0, 28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+    ui.icon_button(rect(a.w - 34.0, 8.0, 26.0, 26.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
     if let To::File(p) = &t.to {
-        ui.icon_button(rect(a.w - 68.0, 8.0, 28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+        ui.icon_button(rect(a.w - 62.0, 8.0, 26.0, 26.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
     }
 }

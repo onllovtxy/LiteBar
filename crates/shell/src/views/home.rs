@@ -8,11 +8,12 @@ use smooth_core::i18n::{capital, pair, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
-const W: f32 = 456.0;
-const PAD: f32 = 18.0;
-/// The list under the tabs, with three notifications in it, and with six.
-const LIST: f32 = 186.0;
-const LIST_MOST: f32 = 406.0;
+const W: f32 = 304.0;
+const PLAYER_W: f32 = 420.0;
+const PAD: f32 = 16.0;
+/// The list under the header, with three notifications in it, and with six.
+const LIST: f32 = 176.0;
+const LIST_MOST: f32 = 360.0;
 /// Shorter than this a list is of no use.
 const SHORT: f32 = 120.0;
 /// A row in the list of the day.
@@ -45,14 +46,14 @@ struct Parts {
 }
 impl Parts {
     fn height(&self) -> f32 {
-        let mut y = PAD + 50.0 + 12.0;
+        let mut y = PAD + 48.0 + 10.0;
         if self.media {
-            y += 116.0 + 10.0;
+            y += 104.0 + 10.0;
         }
         if let Some(list) = self.list {
             y += list + PAD;
         } else {
-            y += PAD - 12.0;
+            y += PAD - 10.0;
         }
         y
     }
@@ -83,7 +84,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
-    (W, PAD * 2.0 + 116.0 + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
+    (PLAYER_W, PAD * 2.0 + 116.0 + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
 }
 pub fn draw_player(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
@@ -107,28 +108,28 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let parts = parts(st, ui.ctx);
     let mut a = ui.p.area().inset(PAD, PAD);
-    let mut head = a.cut_top(50.0);
-    a.cut_top(12.0);
+    let mut head = a.cut_top(48.0);
+    a.cut_top(10.0);
     if let Some(r) = st.update.newer() {
-        let b = head.cut_right(36.0).center(30.0, 30.0);
-        ui.chosen(b, 15.0, 0.18);
-        ui.p.icon(g::DOWNLOAD, b, 14.0, c.accent);
-        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
-        head.cut_right(8.0);
+        let b = head.cut_right(32.0).center(28.0, 28.0);
+        ui.chosen(b, 14.0, 0.18);
+        ui.p.icon(g::DOWNLOAD, b, 13.0, c.accent);
+        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 14.0, Act::Open(What::Update));
+        head.cut_right(6.0);
     }
     let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
-    head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
+    let w = ui.p.measure(&time, 24.0, 600) + 4.0;
+    ui.right(&time, head.cut_right(w), 24.0, 600, c.text);
+    head.cut_right(8.0);
+    ui.text(&greeting(st), rect(head.x, head.y + 3.0, head.w, 23.0), 16.5, 600, c.text);
     let mut date = capital(&st.long_date(st.today()));
     if let Some(d) = st.second(st.today()) {
         date += &format!(" · {}", d.full);
     }
-    ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&date, rect(head.x, head.y + 27.0, head.w, 17.0), 12.0, 400, c.dim);
 
     if parts.media {
-        media(ui, a.cut_top(116.0));
+        media(ui, a.cut_top(104.0));
         a.cut_top(10.0);
     }
     if let (Some(on), Some(height)) = (tab(st), parts.list) {
@@ -198,19 +199,21 @@ fn media(ui: &mut Ui, r: Rect) {
     });
     ui.wash(r, 18.0, tint, 0.07);
     let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
+    let side = a.h.min(92.0);
+    let cover = a.cut_left(side);
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, cover.w / 2., 1.0),
         None => {
             ui.plate(cover, cover.w / 2., c.track);
-            ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
+            let icon_s = (side * 0.48).round();
+            ui.picture(&IconRef::App(t.app.clone()), cover.center(icon_s, icon_s));
         }
     }
     if let Some(act) = &open {
         let s = ui.spot(cover, tr("Open"), 13.0, act.clone());
         s.detail = t.title.clone();
     }
-    a.cut_left(14.0);
+    a.cut_left(12.0);
     let mut top = a.cut_top(40.0);
     use smooth_platform::media::{Cmd, Mode};
     if let Some(mode) = t.details.mode {
@@ -293,9 +296,12 @@ fn media(ui: &mut Ui, r: Rect) {
         }
     }
     let [prev, toggle, next] = t.buttons();
-    transport_keys(ui, keys.cut_left(128.0), t.playing, prev, toggle, next);
-    keys.cut_left(18.0);
-    loudness(ui, keys, &t.app);
+    let kw = keys.w.min(128.0);
+    transport_keys(ui, keys.cut_left(kw), t.playing, prev, toggle, next);
+    if keys.w >= 72.0 {
+        keys.cut_left(14.0);
+        loudness(ui, keys, &t.app);
+    }
 }
 
 /// The volume of the program that plays, not of the computer.
@@ -462,17 +468,17 @@ pub fn body(ui: &mut Ui) {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 ui.spot(hit, &pair(n.whole_sender(), format!("{}. {}", n.title, n.body)), 12.0, Act::NoteOpen(n.id)).alt = super::note::about(st, n, false).unwrap_or(Act::None);
-                r.cut_left(8.0);
+                r.cut_left(4.0);
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
-                r.cut_left(10.0);
-                let close = r.cut_right(30.0).center(28.0, 28.0);
+                r.cut_left(8.0);
+                let close = r.cut_right(26.0).center(26.0, 26.0);
                 if row.open || row.behind.is_empty() {
                     ui.icon_button(close, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
                 } else {
                     ui.icon_button(close, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(std::iter::once(n.id).chain(row.behind.iter().copied()).collect()));
                 }
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.headline(&n.title, n.source.as_deref(), rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0);
+                ui.right(&ago(st, n.at), rect(r.right() - 52.0, r.y + 8.0, 48.0, 16.0), 11.5, 400, c.faint);
+                ui.headline(&n.title, n.source.as_deref(), rect(r.x, r.y + 6.0, (r.w - 54.0).max(20.0), 20.0), 13.0);
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 let mut words = rect(r.x, r.y + 25.0, r.w, 32.0);
                 if let Some(from) = row.group {
