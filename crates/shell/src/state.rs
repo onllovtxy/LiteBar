@@ -1406,10 +1406,11 @@ impl State {
     pub fn tells(&self, monitor: isize) -> bool {
         self.told_on.is_none_or(|m| m == monitor)
     }
-    /// The corner of that screen that has a card for the newest notification now.
+    /// Where on that screen a floating card shows the newest notification now.
+    /// `Corner::Off` floats directly above the pill island on the taskbar instead of expanding inside it.
     pub fn card(&self, monitor: isize) -> Option<Corner> {
         let there = self.tells(monitor) && self.toast.as_ref().is_some_and(|t| t.until.is_none_or(|d| d > Instant::now()));
-        Some(self.cfg.alerts.card).filter(|c| there && *c != Corner::Off)
+        there.then_some(self.cfg.alerts.card)
     }
     /// What the pill of that screen shows.
     pub fn pill(&self, monitor: isize) -> Pill {
@@ -1429,13 +1430,9 @@ impl State {
     /// What it shows when that moment is over.
     pub fn pill_below(&self, monitor: isize) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until.unwrap_or(now + Duration::from_secs(86400))).filter(|t| *t > now && self.tells(monitor) && self.cfg.alerts.card == Corner::Off);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if shot.is_some() && shot > toast {
-            // Of these two whichever came last.
+        if shot.is_some() {
             Pill::Shot
-        } else if toast.is_some() {
-            Pill::Toast
         } else if self.tells(monitor) && self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else if self.music().is_some() && self.song_until.is_some_and(|t| t > now) {
@@ -1684,7 +1681,8 @@ pub mod tests {
         st.push_toast(note(12, "native"), None);
         st.push_toast(note(0, "second"), None).to = To::Update;
         st.finish_toast(12);
-        assert!(matches!(st.pill(1), Pill::Toast));
+        assert_eq!(st.pill(1), Pill::Idle);
+        assert_eq!(st.card(1), Some(Corner::Off));
         assert_eq!(st.toast.as_ref().unwrap().note.title, "first");
         st.finish_toast(0);
         assert_eq!(st.toast.as_ref().unwrap().to, To::Update);
@@ -1817,7 +1815,7 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
         st.toast = Some(Toast { note, until: Some(Instant::now() + Duration::from_secs(60)), source: None, to: To::Sender });
-        assert!(st.pill(1) == Pill::Toast && st.card(1).is_none());
+        assert!(st.pill(1) == Pill::Idle && st.card(1) == Some(Corner::Off));
         st.cfg.alerts.card = Corner::TopRight;
         assert!(st.pill(1) == Pill::Idle && st.card(1) == Some(Corner::TopRight));
         st.told_on = Some(2);

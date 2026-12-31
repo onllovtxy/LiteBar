@@ -1946,10 +1946,10 @@ mod tests {
         };
         st.toast = Some(Toast { note, source: None, until: Some(std::time::Instant::now() + std::time::Duration::from_secs(60)), to: To::Sender });
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        // Pill stays compact at rest height (toast floats above the taskbar as What::Note).
         let sz = size(&st, &sh, ctx, Island::Pill);
-        let pill_out = easel.draw(&st, ctx, sz, |ui| draw(ui, Island::Pill));
-        assert!(pill_out.spots.iter().any(|s| matches!(s.act, Act::NoteOpen(42))));
-        assert!(pill_out.spots.iter().all(|s| !matches!(s.act, Act::NoteDismiss(_))));
+        assert_eq!(sz.1, H);
+        assert_eq!(st.card(1), Some(smooth_core::config::Corner::Off));
 
         let note_sz = super::super::note::size(&st, &sh);
         let note_out = easel.draw(&st, ctx, note_sz, super::super::note::draw);

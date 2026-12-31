@@ -375,6 +375,44 @@ pub fn corner(st: &State, ctx: Ctx, c: Corner, s: (f32, f32)) -> Rect {
     let x = if left { far(Edge::Left) } else { ctx.w - s.0 - far(Edge::Right) };
     rect(x, if top { far(Edge::Top) } else { ctx.h - s.1 - far(Edge::Bottom) }, s.0, s.1)
 }
+/// Position of a floating notification card, always clear of the taskbar.
+/// When `c == Corner::Off` (default / "Pill"), floats directly above the pill island on the taskbar.
+pub fn note_card(st: &State, ctx: Ctx, c: Corner, pill: Option<Rect>, s: (f32, f32)) -> Rect {
+    if c != Corner::Off {
+        return corner(st, ctx, c, s);
+    }
+    let edge = st.cfg.bar.edge;
+    let Some(from) = pill else {
+        let fallback = if edge == Edge::Top { Corner::TopLeft } else { Corner::BottomLeft };
+        return corner(st, ctx, fallback, s);
+    };
+    if edge.upright() {
+        return above(st, ctx, from, s, MARGIN);
+    }
+    let x = match st.cfg.bar.zone(Island::Pill) {
+        Some(Zone::Left) => {
+            if mirrored(st) {
+                from.right() - s.0
+            } else {
+                from.x
+            }
+        }
+        Some(Zone::Right) => {
+            if mirrored(st) {
+                from.x
+            } else {
+                from.right() - s.0
+            }
+        }
+        _ => from.cx() - s.0 / 2.0,
+    };
+    let y = if edge == Edge::Top {
+        strip(st) + MARGIN
+    } else {
+        ctx.h - strip(st) - MARGIN - s.1
+    };
+    within(ctx, rect(x.round(), y.round(), s.0, s.1))
+}
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
@@ -938,5 +976,25 @@ mod tests {
                 assert_eq!(strip(&st) - pill.far(), 4.0, "the windows end just above it");
             }
         }
+    }
+    #[test]
+    fn note_card_floats_above_the_taskbar_pill() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.edge = Edge::Bottom;
+        st.cfg.bar.distance = 0.0;
+        st.cfg.bar.left = vec![Island::Pill];
+        st.cfg.bar.order = vec![Island::Apps];
+        let pill = rect(4.0, 1038.0, 160.0, 40.0);
+        let card = note_card(&st, ctx, Corner::Off, Some(pill), (280.0, 84.0));
+        assert!(on_screen(ctx, card));
+        assert!(card.bottom() <= ctx.h - strip(&st), "must sit above taskbar strip: {card:?}");
+        assert_eq!(card.x, MARGIN, "left-aligned above left pill");
+
+        st.cfg.bar.left.clear();
+        st.cfg.bar.right = vec![Island::Pill];
+        let pill_r = rect(1756.0, 1038.0, 160.0, 40.0);
+        let card_r = note_card(&st, ctx, Corner::Off, Some(pill_r), (280.0, 84.0));
+        assert!(on_screen(ctx, card_r) && card_r.bottom() <= ctx.h - strip(&st));
+        assert!(card_r.right() >= 1910.0, "right-aligned above right pill: {card_r:?}");
     }
 }

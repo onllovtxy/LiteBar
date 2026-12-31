@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.8
+
+- 通知弹窗改为统一悬浮在任务栏上方弹出（默认对齐并悬浮在状态栏胶囊正上方，不再撑大或挤进任务栏内部）；在设置中选择四角位置时同样避开任务栏区域。
+
 ## 0.7.7
 
 - 升级和风天气接口至 **Weather API v1**（`/weather/v1/current`、`/hourly?hours=168`、`/daily?days=7`、`localTime=true`），修复旧版 `/v7/weather/*` 返回 `403 Deprecated` 报错问题，完整支持 7 天逐小时与逐日预报。

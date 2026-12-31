@@ -678,7 +678,6 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let card = self.card(st).map(|c| Panel { what: What::Note, monitor: self.m.id, from: layout::corner(st, self.ctx, c, views::size(st, &sh, self.ctx, &What::Note)) });
         // On a screen where its island is left out, a panel floats.
         let owner = |w: &What| grows_from(st, w).filter(|o| st.islands_on(self.m.id).any(|i| i == *o));
         let mut grown = panel.as_ref().and_then(|p| Some((owner(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
@@ -730,6 +729,12 @@ impl Overlay {
                 *r = r.offset(x, y);
             }
         }
+        let pill_rect = places.iter().find(|p| p.0 == Island::Pill).map(|p| p.1);
+        let card = self.card(st).map(|c| Panel {
+            what: What::Note,
+            monitor: self.m.id,
+            from: layout::note_card(st, self.ctx, c, pill_rect, views::size(st, &sh, self.ctx, &What::Note)),
+        });
         // The point of a place that is closest to the edge.
         let grow = edge.anchor();
         let foot = |r: Rect| (r.x + r.w * grow.0, r.y + r.h * grow.1);
