@@ -1377,25 +1377,25 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(10.0);
             let body = n.body.replace('\n', " · ");
             let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 8.0).min(84.0));
-            let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(110.0, 176.0).ceil() + 2.0;
+            let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(88.0, 176.0).ceil() + 2.0;
             f.add(w, |ui, r| {
                 ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(r.x, 11.0, r.w, 20.0), 13.5);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
-            f.gap(6.0);
+            let mut acted = false;
             if let Some(p) = file {
+                f.gap(6.0);
                 f.add(28.0, |ui, r| {
                     ui.icon_button(r.center(26.0, 26.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
                 });
+                acted = true;
             }
             if let Some((label, name, act, w)) = super::note::extra(f.sh, t) {
-                f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, act).label = name.into());
                 f.gap(6.0);
+                f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, act).label = name.into());
+                acted = true;
             }
-            f.add(28.0, |ui, r| {
-                ui.icon_button(r.center(26.0, 26.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-            });
-            f.gap(10.0);
+            f.gap(if acted { 10.0 } else { 14.0 });
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
@@ -1912,5 +1912,37 @@ mod tests {
         assert_eq!(super::spaced("482913"), "482 913");
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
+    }
+
+    #[test]
+    fn toast_card_has_no_close_button() {
+        use super::*;
+        let mut easel = crate::ui::tests::Easel::new();
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let mut st = State::new(Default::default(), plain());
+        let note = smooth_platform::notify::Note {
+            id: 42,
+            app: "QQ".into(),
+            aumid: "QQ".into(),
+            title: "我的手机".into(),
+            body: "谁是".into(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
+        st.toast = Some(Toast { note, source: None, until: Some(std::time::Instant::now() + std::time::Duration::from_secs(60)), to: To::Sender });
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let sz = size(&st, &sh, ctx, Island::Pill);
+        let pill_out = easel.draw(&st, ctx, sz, |ui| draw(ui, Island::Pill));
+        assert!(pill_out.spots.iter().any(|s| matches!(s.act, Act::NoteOpen(42))));
+        assert!(pill_out.spots.iter().all(|s| !matches!(s.act, Act::NoteDismiss(_))));
+
+        let note_sz = super::super::note::size(&st, &sh);
+        let note_out = easel.draw(&st, ctx, note_sz, super::super::note::draw);
+        assert!(note_out.spots.iter().any(|s| matches!(s.act, Act::NoteOpen(42))));
+        assert!(note_out.spots.iter().all(|s| !matches!(s.act, Act::NoteDismiss(_))));
     }
 }
