@@ -329,9 +329,6 @@ fn grid(ui: &mut Ui, a: &mut Rect, folder: Option<u32>) {
     let cols = cols(st, folder.is_some());
     let drag = st.pin_drag.as_ref().filter(|d| d.folder == folder);
     let tiles = st.start_pins().tiles(folder).unwrap_or_default();
-    if tiles.is_empty() && folder.is_none() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, ui.c.faint);
-    }
     for row in tiles.chunks(cols) {
         for (i, r) in a.cut_top(TILE).columns(cols, 0.0).into_iter().enumerate() {
             ui.out.pin_cells.push(r);

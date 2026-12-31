@@ -549,6 +549,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 // `settings-bar-screen`: for one screen alone.
                 let one = p.strip_suffix("-screen");
                 st.only = one.map(|_| st.displays[1].key.clone());
+                st.drafts.insert(Field::AmapKey, TextBox::new(&st.cfg.weather.amap_key));
                 What::Settings(page(one.unwrap_or(p))?)
             }
             Some(("widget", i)) => What::Widget(island(i)?),

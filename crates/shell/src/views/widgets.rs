@@ -344,7 +344,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         if !has_key {
             let btn = a.cut_bottom(34.0);
             a.cut_bottom(8.0);
-            ui.empty(a, g::SUN, tr("Weather"), tr("Enter an Amap API key in settings first"));
+            ui.empty(a, g::SUN, tr("Amap API key"), "");
             ui.button(btn, Some(g::SETTINGS), tr("Open settings"), Kind::Primary, Act::Open(What::Settings(Page::Feeds)));
             return;
         }
@@ -362,7 +362,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         } else {
             let btns = a.cut_bottom(34.0);
             a.cut_bottom(8.0);
-            ui.empty(a, g::SUN, tr("Weather"), tr("Search cities to switch between in the weather popup"));
+            ui.empty(a, g::SUN, tr("Add a city"), "");
             let cols = btns.columns(2, 8.0);
             ui.button(cols[0], Some(g::PLACE), tr("Where I am"), Kind::Primary, Act::Here);
             ui.button(cols[1], Some(g::SETTINGS), tr("Settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
@@ -462,7 +462,7 @@ fn github(ui: &mut Ui, mut a: Rect) {
     }
     title(ui, &mut a, "GitHub", user);
     if user.is_empty() || st.github.is_empty() {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
+        ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { "GitHub" } else { tr("Nothing to show yet") }, "");
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
         return;
     }

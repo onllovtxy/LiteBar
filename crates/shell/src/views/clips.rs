@@ -77,7 +77,7 @@ pub fn draw(ui: &mut Ui) {
         if !st.draft(Field::Clips).trim().is_empty() {
             return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Clips));
         }
-        return ui.empty(a, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you"));
+        return ui.empty(a, g::STASH, tr("Nothing here yet"), "");
     }
     let chosen = st.clips.get(st.selected).and_then(|id| st.stash.get(*id));
     if let Some(i) = chosen.filter(|_| st.peek) {

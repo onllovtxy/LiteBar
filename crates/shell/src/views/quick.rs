@@ -135,7 +135,7 @@ fn one_click_does_not_cut_the_connection() {
     assert!(click(&st, &other).is_none());
 
     // A password is hidden until somebody wants to see it, and nothing else ever is.
-    assert!(st.masked(Field::WifiPassword) && !st.masked(Field::Search));
+    assert!(st.masked(Field::WifiPassword) && st.masked(Field::AmapKey) && !st.masked(Field::Search));
     st.wifi_show = true;
     assert!(!st.masked(Field::WifiPassword));
 
@@ -678,7 +678,7 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     if !on {
         ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"), "");
     } else if st.net.blocked {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Windows hides the network list"), tr("Allow location access for desktop apps"));
+        ui.empty(rect(a.x, a.y, a.w, a.h - 40.0), g::PLACE, tr("Windows hides the network list"), "");
         ui.button(rect(a.cx() - 90.0, a.bottom() - 110.0, 180.0, 34.0), None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-location".into()));
     } else if st.net.networks.is_empty() {
         ui.empty(a, g::WIFI[4], tr("Looking for networks…"), "");

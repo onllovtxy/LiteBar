@@ -99,9 +99,8 @@ pub fn draw_player(ui: &mut Ui) {
 }
 fn no_words(ui: &mut Ui, list: Rect) {
     let st = ui.st;
-    // Until there is an answer it only says whose words they are going to be.
     let title = if st.lyrics.is_some() { tr("No lyrics for this song") } else { st.track.as_ref().map_or("", |t| &t.title) };
-    ui.empty(list, g::TEXT, title, tr("They come from lrclib.net"));
+    ui.empty(list, g::TEXT, title, "");
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -142,7 +141,7 @@ pub fn draw(ui: &mut Ui) {
         if rows == 0 {
             match on {
                 Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
                     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
                     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
                 }
