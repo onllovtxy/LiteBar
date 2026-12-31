@@ -450,57 +450,108 @@ pub fn files(link: &Link, query: String, everything: bool) {
     });
 }
 
-pub fn weather(link: &Link, t: &Town, amap_key: &str) {
-    let key = amap_key.trim().to_string();
+pub fn weather(link: &Link, t: &Town, cfg: &smooth_core::config::WeatherCfg) {
     let town = t.clone();
+    let cfg = cfg.clone();
     let (link, turn) = (link.clone(), WEATHER.next());
     thread("weather", move || {
-        if key.is_empty() {
-            link.send(Msg::Weather(turn, Err(smooth_core::i18n::tr("Enter an Amap API key in settings first").into())));
-            return;
-        }
-        let ek = smooth_core::search::encode(&key);
-        let adcode = if !town.adcode.is_empty() {
-            Ok(town.adcode.clone())
-        } else {
-            let mut found = None;
-            let mut err = None;
-            if !town.name.is_empty() && town.name != smooth_core::i18n::tr("Where I am") {
-                let url = format!("https://restapi.amap.com/v3/config/district?key={ek}&keywords={}&subdistrict=0&extensions=base&output=json", smooth_core::search::encode(&town.name));
-                match os::web::get(&url).ok().map(|j| feeds::amap_towns(&j)) {
-                    Some(Ok(list)) => found = list.into_iter().next().map(|x| x.adcode),
-                    Some(Err(e)) => err = Some(e),
-                    None => {}
-                }
-            }
-            if found.is_none() && (town.lat != 0.0 || town.lon != 0.0) {
-                let url = format!("https://restapi.amap.com/v3/geocode/regeo?key={ek}&location={:.6},{:.6}&extensions=base&output=json", town.lon, town.lat);
-                match os::web::get(&url).ok().map(|j| feeds::amap_regeo(&j, town.lat, town.lon)) {
-                    Some(Ok(Some(x))) => found = Some(x.adcode),
-                    Some(Err(e)) if err.is_none() => err = Some(e),
-                    _ => {}
-                }
-            }
-            found.ok_or_else(|| err.unwrap_or_else(|| "City not found".into()))
-        };
-        let res = match adcode {
-            Err(e) => Err(e),
-            Ok(code) => {
-                let ec = smooth_core::search::encode(&code);
-                let base_url = format!("https://restapi.amap.com/v3/weather/weatherInfo?key={ek}&city={ec}&extensions=base&output=json");
-                let all_url = format!("https://restapi.amap.com/v3/weather/weatherInfo?key={ek}&city={ec}&extensions=all&output=json");
-                match os::web::get(&base_url) {
-                    Ok(base_json) => {
-                        let forecast_json = os::web::get(&all_url).ok();
-                        feeds::amap_weather(&base_json, forecast_json.as_deref())
-                    }
-                    Err(e) => Err(e.to_string()),
-                }
-            }
+        let res = match cfg.provider {
+            smooth_core::config::WeatherProvider::Amap => fetch_amap_weather(&town, &cfg.amap_key),
+            smooth_core::config::WeatherProvider::QWeather => fetch_qweather_weather(&town, &cfg),
         };
         link.send(Msg::Weather(turn, res))
     });
 }
+
+fn fetch_amap_weather(town: &Town, amap_key: &str) -> Result<Weather, String> {
+    let key = amap_key.trim();
+    if key.is_empty() {
+        return Err(smooth_core::i18n::tr("Enter an Amap API key in settings first").into());
+    }
+    let ek = smooth_core::search::encode(key);
+    let code = if !town.adcode.is_empty() {
+        town.adcode.clone()
+    } else {
+        let mut found = None;
+        let mut err = None;
+        if !town.name.is_empty() && town.name != smooth_core::i18n::tr("Where I am") {
+            let url = format!("https://restapi.amap.com/v3/config/district?key={ek}&keywords={}&subdistrict=0&extensions=base&output=json", smooth_core::search::encode(&town.name));
+            match os::web::get(&url).ok().map(|j| feeds::amap_towns(&j)) {
+                Some(Ok(list)) => found = list.into_iter().next().map(|x| x.adcode),
+                Some(Err(e)) => err = Some(e),
+                None => {}
+            }
+        }
+        if found.is_none() && (town.lat != 0.0 || town.lon != 0.0) {
+            let url = format!("https://restapi.amap.com/v3/geocode/regeo?key={ek}&location={:.6},{:.6}&extensions=base&output=json", town.lon, town.lat);
+            match os::web::get(&url).ok().map(|j| feeds::amap_regeo(&j, town.lat, town.lon)) {
+                Some(Ok(Some(x))) => found = Some(x.adcode),
+                Some(Err(e)) if err.is_none() => err = Some(e),
+                _ => {}
+            }
+        }
+        found.ok_or_else(|| err.unwrap_or_else(|| "City not found".into()))?
+    };
+    let ec = smooth_core::search::encode(&code);
+    let base_url = format!("https://restapi.amap.com/v3/weather/weatherInfo?key={ek}&city={ec}&extensions=base&output=json");
+    let all_url = format!("https://restapi.amap.com/v3/weather/weatherInfo?key={ek}&city={ec}&extensions=all&output=json");
+    let base_json = os::web::get(&base_url).map_err(|e| e.message())?;
+    let forecast_json = os::web::get(&all_url).ok();
+    feeds::amap_weather(&base_json, forecast_json.as_deref())
+}
+
+fn qweather_lang() -> &'static str {
+    match smooth_core::i18n::language_code() {
+        "zh-tw" => "zh-hant",
+        c if c.starts_with("zh") => "zh",
+        _ => "en",
+    }
+}
+
+fn fetch_qweather_weather(town: &Town, cfg: &smooth_core::config::WeatherCfg) -> Result<Weather, String> {
+    let key = cfg.qweather_key.trim();
+    let host = cfg.qweather_host_clean();
+    if key.is_empty() || host.is_empty() {
+        return Err(smooth_core::i18n::tr("Enter an Amap API key in settings first").into());
+    }
+    let headers = [("X-QW-Api-Key", key), ("Accept-Encoding", "gzip")];
+    let lang = qweather_lang();
+    let mut lat = town.lat;
+    let mut lon = town.lon;
+    let loc = if !town.qweather_id.is_empty() {
+        town.qweather_id.clone()
+    } else if lat != 0.0 || lon != 0.0 {
+        format!("{lon:.2},{lat:.2}")
+    } else if !town.name.is_empty() {
+        let lookup = format!("https://{host}/geo/v2/city/lookup?location={}&lang={lang}", smooth_core::search::encode(&town.name));
+        let j = os::web::get_with_headers(&lookup, &headers).map_err(|e| e.message())?;
+        let found = feeds::qweather_towns(&j)?.into_iter().next().ok_or_else(|| "City not found".to_string())?;
+        lat = found.lat;
+        lon = found.lon;
+        found.qweather_id
+    } else {
+        return Err("City not found".into());
+    };
+    let eloc = smooth_core::search::encode(&loc);
+    let now_url = format!("https://{host}/v7/weather/now?location={eloc}&lang={lang}");
+    let h24_url = format!("https://{host}/v7/weather/24h?location={eloc}&lang={lang}");
+    let d7_url = format!("https://{host}/v7/weather/7d?location={eloc}&lang={lang}");
+    let now_json = os::web::get_with_headers(&now_url, &headers).map_err(|e| e.message())?;
+    let hours_json = os::web::get_with_headers(&h24_url, &headers).ok();
+    let days_json = os::web::get_with_headers(&d7_url, &headers).ok();
+    let air_json = if lat != 0.0 || lon != 0.0 {
+        let air_v1 = format!("https://{host}/airquality/v1/current/{lat:.2}/{lon:.2}?lang={lang}");
+        os::web::get_with_headers(&air_v1, &headers).ok().or_else(|| {
+            let air_v7 = format!("https://{host}/v7/air/now?location={eloc}&lang={lang}");
+            os::web::get_with_headers(&air_v7, &headers).ok()
+        })
+    } else {
+        let air_v7 = format!("https://{host}/v7/air/now?location={eloc}&lang={lang}");
+        os::web::get_with_headers(&air_v7, &headers).ok()
+    };
+    feeds::qweather_weather(&now_json, hours_json.as_deref(), days_json.as_deref(), air_json.as_deref())
+}
+
 pub fn songs(link: &Link, key: String, url: String) {
     let link = link.clone();
     thread("lyrics", move || {
@@ -512,46 +563,76 @@ pub fn songs(link: &Link, key: String, url: String) {
         link.send(Msg::Songs(key, found))
     });
 }
-pub fn towns(link: &Link, name: &str, amap_key: &str) {
-    let key = amap_key.trim().to_string();
+pub fn towns(link: &Link, name: &str, cfg: &smooth_core::config::WeatherCfg) {
+    let cfg = cfg.clone();
     let q = name.trim().to_string();
     let (link, turn) = (link.clone(), TOWNS.next());
     thread("towns", move || {
-        if key.is_empty() || q.is_empty() {
+        if q.is_empty() || !cfg.has_credentials() {
             link.send(Msg::Towns(turn, Ok(vec![])));
             return;
         }
-        let url = format!(
-            "https://restapi.amap.com/v3/config/district?key={}&keywords={}&subdistrict=1&extensions=base&output=json",
-            smooth_core::search::encode(&key),
-            smooth_core::search::encode(&q)
-        );
-        let res = match os::web::get(&url) {
-            Ok(j) => feeds::amap_towns(&j),
-            Err(e) => Err(e.to_string()),
+        let res = match cfg.provider {
+            smooth_core::config::WeatherProvider::Amap => {
+                let url = format!(
+                    "https://restapi.amap.com/v3/config/district?key={}&keywords={}&subdistrict=1&extensions=base&output=json",
+                    smooth_core::search::encode(cfg.amap_key.trim()),
+                    smooth_core::search::encode(&q)
+                );
+                match os::web::get(&url) {
+                    Ok(j) => feeds::amap_towns(&j),
+                    Err(e) => Err(e.message()),
+                }
+            }
+            smooth_core::config::WeatherProvider::QWeather => {
+                let host = cfg.qweather_host_clean();
+                let key = cfg.qweather_key.trim();
+                let headers = [("X-QW-Api-Key", key), ("Accept-Encoding", "gzip")];
+                let url = format!("https://{host}/geo/v2/city/lookup?location={}&lang={}", smooth_core::search::encode(&q), qweather_lang());
+                match os::web::get_with_headers(&url, &headers) {
+                    Ok(j) => feeds::qweather_towns(&j),
+                    Err(e) => Err(e.message()),
+                }
+            }
         };
         link.send(Msg::Towns(turn, res));
     });
 }
-pub fn here(link: &Link, amap_key: &str) {
-    let key = amap_key.trim().to_string();
+pub fn here(link: &Link, cfg: &smooth_core::config::WeatherCfg) {
+    let cfg = cfg.clone();
     let (link, turn) = (link.clone(), TOWNS.next());
     thread("here", move || {
         let town = os::place::here().ok().map(|(lat, lon)| {
-            if !key.is_empty() {
-                let url = format!(
-                    "https://restapi.amap.com/v3/geocode/regeo?key={}&location={:.6},{:.6}&extensions=base&output=json",
-                    smooth_core::search::encode(&key),
-                    lon,
-                    lat
-                );
-                if let Ok(j) = os::web::get(&url) {
-                    if let Ok(Some(t)) = feeds::amap_regeo(&j, lat, lon) {
-                        return t;
+            match cfg.provider {
+                smooth_core::config::WeatherProvider::Amap if !cfg.amap_key.trim().is_empty() => {
+                    let url = format!(
+                        "https://restapi.amap.com/v3/geocode/regeo?key={}&location={:.6},{:.6}&extensions=base&output=json",
+                        smooth_core::search::encode(cfg.amap_key.trim()),
+                        lon,
+                        lat
+                    );
+                    if let Ok(j) = os::web::get(&url) {
+                        if let Ok(Some(t)) = feeds::amap_regeo(&j, lat, lon) {
+                            return t;
+                        }
                     }
                 }
+                smooth_core::config::WeatherProvider::QWeather if cfg.has_credentials() => {
+                    let host = cfg.qweather_host_clean();
+                    let key = cfg.qweather_key.trim();
+                    let headers = [("X-QW-Api-Key", key), ("Accept-Encoding", "gzip")];
+                    let url = format!("https://{host}/geo/v2/city/lookup?location={lon:.2},{lat:.2}&lang={}", qweather_lang());
+                    if let Ok(j) = os::web::get_with_headers(&url, &headers) {
+                        if let Ok(list) = feeds::qweather_towns(&j) {
+                            if let Some(t) = list.into_iter().next() {
+                                return t;
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
-            Town { name: smooth_core::i18n::tr("Where I am").into(), region: String::new(), lat, lon, adcode: String::new() }
+            Town { name: smooth_core::i18n::tr("Where I am").into(), region: String::new(), lat, lon, adcode: String::new(), qweather_id: String::new() }
         });
         link.send(Msg::Here(turn, town));
     });

@@ -12,6 +12,8 @@ pub struct Town {
     pub lon: f64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub adcode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub qweather_id: String,
 }
 
 /// What to ask for a town, until there is an answer: as it was typed, and then with the comma that has to stand before
@@ -36,7 +38,7 @@ pub fn towns(json: &str, typed: &str) -> Vec<Town> {
         .flatten()
         .filter_map(|t| {
             let region = [s(t, "admin1"), s(t, "country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-            let town = Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()?, adcode: String::new() };
+            let town = Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()?, adcode: String::new(), qweather_id: String::new() };
             let kind = s(t, "feature_code");
             let place = kind.is_empty() || kind.starts_with("PPL");
             Some(((!place, plain(&town.name) != name, std::cmp::Reverse(t["population"].as_u64().unwrap_or(0))), town))
@@ -142,7 +144,7 @@ pub fn amap_towns(json: &str) -> Result<Vec<Town>, String> {
         }
         let (lat, lon) = amap_center(amap_str(node, "center"));
         let region = if parent.is_empty() { adcode.to_string() } else { format!("{parent} · {adcode}") };
-        out.push(Town { name: name.into(), region, lat, lon, adcode: adcode.into() });
+        out.push(Town { name: name.into(), region, lat, lon, adcode: adcode.into(), qweather_id: String::new() });
     };
     fn walk(list: &[Value], parent: &str, push: &mut impl FnMut(&Value, &str)) {
         for node in list {
@@ -197,7 +199,7 @@ pub fn amap_regeo(json: &str, lat: f64, lon: f64) -> Result<Option<Town>, String
         }
     }
     parts.push(adcode);
-    Ok(Some(Town { name: name.into(), region: parts.join(" · "), lat, lon, adcode: adcode.into() }))
+    Ok(Some(Town { name: name.into(), region: parts.join(" · "), lat, lon, adcode: adcode.into(), qweather_id: String::new() }))
 }
 
 fn amap_wind(dir: &str, power: &str) -> Option<String> {
@@ -279,7 +281,196 @@ pub fn amap_weather(base_json: &str, forecast_json: Option<&str>) -> Result<Weat
         sky: amap_sky(desc),
         day,
         air: None,
+        air_text: None,
         hours: Vec::new(),
+        days,
+    })
+}
+
+/// Map QWeather icon codes (falling back to Chinese weather text) to `Sky`.
+pub fn qweather_sky(icon: &str, text: &str) -> Sky {
+    match icon.trim().parse::<u32>() {
+        Ok(100 | 150) => Sky::Clear,
+        Ok(101..=103 | 151..=153) => Sky::Partly,
+        Ok(104) => Sky::Cloudy,
+        Ok(302..=304) => Sky::Storm,
+        Ok(300..=399) => Sky::Rain,
+        Ok(400..=499) => Sky::Snow,
+        Ok(500..=515) => Sky::Fog,
+        _ => amap_sky(text),
+    }
+}
+
+fn qweather_error(v: &Value) -> String {
+    if let Some(detail) = v["error"]["detail"].as_str().filter(|s| !s.trim().is_empty()) {
+        return detail.trim().to_string();
+    }
+    if let Some(title) = v["error"]["title"].as_str().filter(|s| !s.trim().is_empty()) {
+        return title.trim().to_string();
+    }
+    let code = amap_str(v, "code");
+    match code {
+        "401" => "Invalid QWeather API key".into(),
+        "402" => "QWeather quota exceeded".into(),
+        "403" => "QWeather access denied".into(),
+        "404" => "City not found".into(),
+        "" => "QWeather API error".into(),
+        c => format!("QWeather error {c}"),
+    }
+}
+
+fn hhmm(s: &str) -> Option<i64> {
+    let (h, m) = s.trim().split_once(':')?;
+    let (h, m): (i64, i64) = (h.parse().ok()?, m.get(..2)?.parse().ok()?);
+    ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+}
+
+/// Parse QWeather GeoAPI v2 `/geo/v2/city/lookup` JSON into selectable cities.
+pub fn qweather_towns(json: &str) -> Result<Vec<Town>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| "Invalid response".to_string())?;
+    let code = amap_str(&v, "code");
+    if code == "404" {
+        return Ok(Vec::new());
+    }
+    if code != "200" {
+        return Err(qweather_error(&v));
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for loc in v["location"].as_array().into_iter().flatten() {
+        let name = amap_str(loc, "name");
+        let id = amap_str(loc, "id");
+        if name.is_empty() || id.is_empty() || !seen.insert(id.to_string()) {
+            continue;
+        }
+        let lat = amap_str(loc, "lat").parse::<f64>().unwrap_or(0.0);
+        let lon = amap_str(loc, "lon").parse::<f64>().unwrap_or(0.0);
+        let adm1 = amap_str(loc, "adm1");
+        let adm2 = amap_str(loc, "adm2");
+        let country = amap_str(loc, "country");
+        let mut parts: Vec<&str> = Vec::new();
+        for p in [adm1, adm2, country] {
+            if !p.is_empty() && p != name && !parts.contains(&p) && !(p == "中国" && !parts.is_empty()) {
+                parts.push(p);
+            }
+        }
+        out.push(Town { name: name.into(), region: parts.join(" · "), lat, lon, adcode: String::new(), qweather_id: id.into() });
+    }
+    Ok(out)
+}
+
+/// Parse QWeather Air Quality v1 (`/airquality/v1/current/{lat}/{lon}`) or legacy `/v7/air/now`.
+pub fn qweather_air(json: &str) -> Option<(String, bool)> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    if let Some(indexes) = v["indexes"].as_array() {
+        let pick = indexes
+            .iter()
+            .find(|x| amap_str(x, "code") == "cn-mee")
+            .or_else(|| indexes.iter().find(|x| amap_str(x, "code") == "us-epa"))
+            .or_else(|| indexes.iter().find(|x| amap_str(x, "code") == "qaqi"))
+            .or_else(|| indexes.first())?;
+        let aqi = amap_num(pick, &["aqi"])?;
+        let cat = amap_str(pick, "category");
+        let level = amap_str(pick, "level").parse::<u32>().unwrap_or(0);
+        let warn = level >= 3 || aqi > 100.0;
+        let label = if cat.is_empty() { format!("{aqi:.0}") } else { format!("{aqi:.0} {cat}") };
+        return Some((label, warn));
+    }
+    if amap_str(&v, "code") == "200" {
+        let now = v.get("now")?;
+        let aqi = amap_num(now, &["aqi"])?;
+        let cat = amap_str(now, "category");
+        let warn = aqi > 100.0;
+        let label = if cat.is_empty() { format!("{aqi:.0}") } else { format!("{aqi:.0} {cat}") };
+        return Some((label, warn));
+    }
+    None
+}
+
+/// Parse QWeather `/v7/weather/now` combined with optional `/v7/weather/24h`, `/v7/weather/7d`, and air quality JSON.
+pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Option<&str>, air_json: Option<&str>) -> Result<Weather, String> {
+    let nv: Value = serde_json::from_str(now_json).map_err(|_| "Invalid response".to_string())?;
+    if amap_str(&nv, "code") != "200" {
+        return Err(qweather_error(&nv));
+    }
+    let now = nv.get("now").ok_or_else(|| "No weather data".to_string())?;
+    let temp = amap_num(now, &["temp"]).ok_or_else(|| "Missing temperature".to_string())?;
+    let feels = amap_num(now, &["feelsLike"]);
+    let wind = amap_num(now, &["windSpeed"]).unwrap_or(0.0);
+    let humidity = amap_num(now, &["humidity"]).unwrap_or(0.0);
+    let text = amap_str(now, "text");
+    let icon = amap_str(now, "icon");
+    let at = moment(&now["obsTime"]).or_else(|| moment(&nv["updateTime"])).unwrap_or((Date::new(2026, 1, 1), 12 * 60));
+
+    let mut days = Vec::new();
+    if let Some(dj) = days_json {
+        if let Ok(dv) = serde_json::from_str::<Value>(dj) {
+            if amap_str(&dv, "code") == "200" {
+                for d in dv["daily"].as_array().into_iter().flatten() {
+                    let Some(date) = Date::parse(amap_str(d, "fxDate")) else { continue };
+                    let Some(t_min) = amap_num(d, &["tempMin"]) else { continue };
+                    let Some(t_max) = amap_num(d, &["tempMax"]) else { continue };
+                    let (low, high) = if t_min <= t_max { (t_min, t_max) } else { (t_max, t_min) };
+                    let day_text = amap_str(d, "textDay");
+                    let sun = hhmm(amap_str(d, "sunrise")).zip(hhmm(amap_str(d, "sunset"))).filter(|(r, s)| r < s);
+                    days.push(Day {
+                        date,
+                        low,
+                        high,
+                        sky: qweather_sky(amap_str(d, "iconDay"), day_text),
+                        rain: 0.0,
+                        uv: amap_num(d, &["uvIndex"]),
+                        sun,
+                        desc: (!day_text.is_empty()).then(|| day_text.to_string()),
+                    });
+                }
+            }
+        }
+    }
+
+    let today_sun = days.iter().find(|d| d.date == at.0).and_then(|d| d.sun);
+    let is_day_min = |m: i64| match today_sun {
+        Some((rise, set)) => m >= rise && m < set,
+        None => (6 * 60..18 * 60).contains(&m),
+    };
+
+    let mut hours = Vec::new();
+    if let Some(hj) = hours_json {
+        if let Ok(hv) = serde_json::from_str::<Value>(hj) {
+            if amap_str(&hv, "code") == "200" {
+                for h in hv["hourly"].as_array().into_iter().flatten() {
+                    let Some((date, m)) = moment(&h["fxTime"]) else { continue };
+                    let Some(htemp) = amap_num(h, &["temp"]) else { continue };
+                    let rain = amap_num(h, &["pop"]).unwrap_or(0.0);
+                    let htext = amap_str(h, "text");
+                    hours.push(Hour {
+                        date,
+                        hour: (m / 60) as u8,
+                        temp: htemp,
+                        sky: qweather_sky(amap_str(h, "icon"), htext),
+                        rain,
+                        light: is_day_min(m),
+                    });
+                }
+            }
+        }
+    }
+
+    let air_text = air_json.and_then(qweather_air);
+
+    Ok(Weather {
+        at,
+        temp,
+        feels,
+        wind,
+        wind_text: None,
+        weather_text: (!text.is_empty()).then(|| text.to_string()),
+        humidity,
+        sky: qweather_sky(icon, text),
+        day: is_day_min(at.1),
+        air: None,
+        air_text,
+        hours,
         days,
     })
 }
@@ -324,6 +515,8 @@ pub struct Weather {
     pub day: bool,
     /// The European index and the American one, if they were asked for.
     pub air: Option<[f32; 2]>,
+    /// Pre-formatted air quality text + warning flag (used by QWeather, e.g. `("46 优", false)`).
+    pub air_text: Option<(String, bool)>,
     pub hours: Vec<Hour>,
     pub days: Vec<Day>,
 }
@@ -332,7 +525,13 @@ impl Weather {
     pub fn hours(&self, day: usize) -> Vec<&Hour> {
         let now = (self.at.0, (self.at.1 / 60) as u8);
         match self.days.get(day) {
-            Some(d) if d.date > now.0 => self.hours.iter().filter(|h| h.date == d.date && h.hour > 0 && h.hour % 3 == 0).collect(),
+            Some(d) if d.date > now.0 => {
+                let list: Vec<_> = self.hours.iter().filter(|h| h.date == d.date && h.hour > 0 && h.hour % 3 == 0).collect();
+                if !list.is_empty() {
+                    return list;
+                }
+                self.hours.iter().filter(|h| (h.date, h.hour) >= now && h.hour % 2 == now.1 % 2).take(7).collect()
+            }
             // Every second hour by the clock, also when one of those between is missing.
             _ => self.hours.iter().filter(|h| (h.date, h.hour) >= now && h.hour % 2 == now.1 % 2).take(7).collect(),
         }
@@ -394,6 +593,7 @@ pub fn weather(json: &str) -> Option<Weather> {
         sky: sky(c["weather_code"].as_i64()?),
         day: c["is_day"].as_i64() != Some(0),
         air: None,
+        air_text: None,
         hours: h["time"].as_array()?.iter().enumerate().filter_map(hour).collect(),
         days: d["time"].as_array()?.iter().enumerate().filter_map(day).collect(),
     })
@@ -680,5 +880,33 @@ mod tests {
         assert_eq!((w.days[0].low, w.days[0].high, w.days[0].desc.as_deref()), (13.0, 20.0, Some("小雨")));
         assert_eq!((w.days[1].sky, w.days[1].low, w.days[1].high), (Sky::Clear, 11.0, 22.0));
         assert!(amap_weather(r#"{"status":"0","info":"INVALID_USER_KEY"}"#, None).is_err());
+    }
+    #[test]
+    fn parses_qweather_cities_and_full_forecast() {
+        assert_eq!(qweather_sky("100", "晴"), Sky::Clear);
+        assert_eq!(qweather_sky("101", "多云"), Sky::Partly);
+        assert_eq!(qweather_sky("104", "阴"), Sky::Cloudy);
+        assert_eq!(qweather_sky("302", "雷阵雨"), Sky::Storm);
+        assert_eq!(qweather_sky("305", "小雨"), Sky::Rain);
+        assert_eq!(qweather_sky("400", "小雪"), Sky::Snow);
+        assert_eq!(qweather_sky("502", "霾"), Sky::Fog);
+
+        let geo = r#"{"code":"200","location":[{"name":"罗湖","id":"101280603","lat":"22.55","lon":"114.13","adm2":"深圳","adm1":"广东省","country":"中国"}]}"#;
+        let list = qweather_towns(geo).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].name.as_str(), list[0].qweather_id.as_str(), list[0].region.as_str()), ("罗湖", "101280603", "广东省 · 深圳"));
+
+        let now = r#"{"code":"200","now":{"obsTime":"2026-12-31T10:30+08:00","temp":"21","feelsLike":"20","icon":"305","text":"小雨","windSpeed":"8","humidity":"82"}}"#;
+        let h24 = r#"{"code":"200","hourly":[{"fxTime":"2026-12-31T11:00+08:00","temp":"22","icon":"305","text":"小雨","pop":"60"},{"fxTime":"2026-12-31T12:00+08:00","temp":"23","icon":"101","text":"多云","pop":"20"}]}"#;
+        let d7 = r#"{"code":"200","daily":[{"fxDate":"2026-12-31","sunrise":"07:03","sunset":"17:48","tempMax":"23","tempMin":"15","iconDay":"305","textDay":"小雨","uvIndex":"3"}]}"#;
+        let air = r#"{"indexes":[{"code":"cn-mee","aqi":46,"level":"1","category":"优"}]}"#;
+        let w = qweather_weather(now, Some(h24), Some(d7), Some(air)).unwrap();
+        assert_eq!((w.temp, w.feels, w.wind, w.humidity, w.sky, w.day), (21.0, Some(20.0), 8.0, 82.0, Sky::Rain, true));
+        assert_eq!(w.air_text, Some(("46 优".into(), false)));
+        assert_eq!(w.hours.len(), 2);
+        assert_eq!((w.hours[0].hour, w.hours[0].rain), (11, 60.0));
+        assert_eq!(w.days.len(), 1);
+        assert_eq!((w.days[0].low, w.days[0].high, w.days[0].uv, w.days[0].sun), (15.0, 23.0, Some(3.0), Some((7 * 60 + 3, 17 * 60 + 48))));
+        assert!(qweather_weather(r#"{"code":"401"}"#, None, None, None).is_err());
     }
 }

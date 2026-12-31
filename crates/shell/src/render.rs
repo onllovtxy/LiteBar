@@ -482,10 +482,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-date" => What::Menu(Menu::Date),
         "menu-towns" => What::Menu(Menu::Towns),
         "weather-amap" => {
+            st.cfg.weather.provider = smooth_core::config::WeatherProvider::Amap;
             st.cfg.weather.amap_key = "demo".into();
-            let luohu = Town { name: "罗湖区".into(), region: "深圳市 · 440303".into(), lat: 22.55, lon: 114.13, adcode: "440303".into() };
-            let nanshan = Town { name: "南山区".into(), region: "深圳市 · 440305".into(), lat: 22.53, lon: 113.93, adcode: "440305".into() };
-            let chaoyang = Town { name: "朝阳区".into(), region: "北京市 · 110105".into(), lat: 39.92, lon: 116.44, adcode: "110105".into() };
+            let luohu = Town { name: "罗湖区".into(), region: "深圳市 · 440303".into(), lat: 22.55, lon: 114.13, adcode: "440303".into(), qweather_id: String::new() };
+            let nanshan = Town { name: "南山区".into(), region: "深圳市 · 440305".into(), lat: 22.53, lon: 113.93, adcode: "440305".into(), qweather_id: String::new() };
+            let chaoyang = Town { name: "朝阳区".into(), region: "北京市 · 110105".into(), lat: 39.92, lon: 116.44, adcode: "110105".into(), qweather_id: String::new() };
             st.cfg.weather.towns = vec![luohu.clone(), nanshan, chaoyang];
             st.cfg.weather.town = Some(luohu);
             let day = st.day;
@@ -500,6 +501,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 sky: Sky::Rain,
                 day: true,
                 air: None,
+                air_text: None,
                 hours: vec![],
                 days: vec![
                     Day { date: day, low: 13.0, high: 20.0, sky: Sky::Rain, rain: 0.0, uv: None, sun: None, desc: Some("小雨".into()) },
@@ -509,6 +511,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 ],
             });
             What::Weather
+        }
+        "settings-qweather" => {
+            st.cfg.weather.provider = smooth_core::config::WeatherProvider::QWeather;
+            st.cfg.weather.qweather_host = "abc123.re.qweatherapi.com".into();
+            st.cfg.weather.qweather_key = "demo-secret".into();
+            st.drafts.insert(Field::QWeatherHost, TextBox::new(&st.cfg.weather.qweather_host));
+            st.drafts.insert(Field::QWeatherKey, TextBox::new(&st.cfg.weather.qweather_key));
+            What::Settings(Page::Feeds)
         }
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-drive" => What::Menu(Menu::Drive),
@@ -550,6 +560,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 let one = p.strip_suffix("-screen");
                 st.only = one.map(|_| st.displays[1].key.clone());
                 st.drafts.insert(Field::AmapKey, TextBox::new(&st.cfg.weather.amap_key));
+                st.drafts.insert(Field::QWeatherKey, TextBox::new(&st.cfg.weather.qweather_key));
+                st.drafts.insert(Field::QWeatherHost, TextBox::new(&st.cfg.weather.qweather_host));
                 What::Settings(page(one.unwrap_or(p))?)
             }
             Some(("widget", i)) => What::Widget(island(i)?),
@@ -964,7 +976,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Disk];
     cfg.bar.right = vec![Island::ShowDesktop];
-    cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0, adcode: String::new() });
+    cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0, adcode: String::new(), qweather_id: String::new() });
     cfg.weather.towns = cfg.weather.town.clone().into_iter().collect();
     cfg.weather.amap_key = "demo".into();
     cfg.feeds.github = "ada".into();
@@ -1196,6 +1208,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         day: true,
         at: (day, minutes(st.now)),
         air: Some([44.0, 63.0]),
+        air_text: None,
         hours: (0..7 * 24)
             .map(|i| {
                 let hour = (i % 24) as u8;

@@ -1130,7 +1130,7 @@ impl App {
             Tick::Towns => {
                 let q = self.st.draft(Field::Town).trim().to_string();
                 if q.chars().count() >= 2 {
-                    jobs::towns(&self.link, &q, &self.st.cfg.weather.amap_key);
+                    jobs::towns(&self.link, &q, &self.st.cfg.weather);
                 } else {
                     self.st.towns.clear();
                     self.st.town_error = None;
@@ -1162,7 +1162,7 @@ impl App {
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t, &self.st.cfg.weather.amap_key);
+                    jobs::weather(&self.link, t, &self.st.cfg.weather);
                     self.after(Tick::Weather, 30 * 60_000);
                 }
             }
@@ -2004,7 +2004,7 @@ impl App {
                     st.weather = None;
                     st.weather_error = Some(e);
                     self.dirty |= topic::WEATHER;
-                    if !st.cfg.weather.amap_key.trim().is_empty() {
+                    if st.cfg.weather.has_credentials() {
                         self.later(Tick::Weather, 60_000);
                     }
                 }
@@ -3167,7 +3167,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather | What::Widget(Island::Weather) => {
                 self.st.forecast = 0;
-                if self.st.weather.is_none() && self.st.cfg.weather.town.is_some() && !self.st.cfg.weather.amap_key.trim().is_empty() {
+                if self.st.weather.is_none() && self.st.cfg.weather.town.is_some() && self.st.cfg.weather.has_credentials() {
                     self.later(Tick::Weather, 0);
                 }
             }
@@ -3183,6 +3183,7 @@ impl App {
             What::Settings(page) => {
                 self.st.drafts.remove(&Field::Find);
                 self.st.amap_show = false;
+                self.st.qweather_show = false;
                 let c = &self.st.cfg;
                 for (f, t) in [
                     (Field::Name, &c.general.name),
@@ -3191,6 +3192,8 @@ impl App {
                     (Field::Github, &c.feeds.github),
                     (Field::BarColor, &c.bar.backing_color),
                     (Field::AmapKey, &c.weather.amap_key),
+                    (Field::QWeatherKey, &c.weather.qweather_key),
+                    (Field::QWeatherHost, &c.weather.qweather_host),
                 ] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
@@ -3217,6 +3220,7 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.st.amap_show = false;
+        self.st.qweather_show = false;
         self.shown.tip = None;
         let origin = self.release_start();
         let Some(p) = self.shown.panel.take() else { return };
@@ -3954,16 +3958,21 @@ impl App {
         if was.pill != now.pill {
             self.lyrics();
         }
-        if was.weather.town != now.weather.town || was.weather.amap_key != now.weather.amap_key {
+        if was.weather.provider != now.weather.provider
+            || was.weather.town != now.weather.town
+            || was.weather.amap_key != now.weather.amap_key
+            || was.weather.qweather_key != now.weather.qweather_key
+            || was.weather.qweather_host != now.weather.qweather_host
+        {
             self.st.weather = None;
             self.st.weather_error = None;
             self.st.towns.clear();
             self.st.town_error = None;
-            // What is still on its way is about the town or key before.
+            // What is still on its way is about the provider, town or credentials before.
             jobs::WEATHER.next();
             jobs::TOWNS.next();
             self.later(Tick::Weather, 0);
-            if !self.st.draft(Field::Town).trim().is_empty() && !now.weather.amap_key.trim().is_empty() {
+            if !self.st.draft(Field::Town).trim().is_empty() && now.weather.has_credentials() {
                 self.later(Tick::Towns, 0);
             }
         }

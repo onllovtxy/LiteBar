@@ -612,6 +612,10 @@ impl App {
                 self.st.amap_show ^= true;
                 self.dirty |= topic::VIEW | topic::EDIT;
             }
+            Act::ShowQWeatherKey => {
+                self.st.qweather_show ^= true;
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
             Act::AskForget(ssid) => {
                 self.st.wifi_forget = ssid;
                 self.dirty |= topic::VIEW;
@@ -740,7 +744,7 @@ impl App {
                 self.set(|c| c.weather.add_town(t));
             }
             Act::RemoveTown(i) => self.set(|c| c.weather.remove_town(i)),
-            Act::Here => jobs::here(&self.link, &self.st.cfg.weather.amap_key),
+            Act::Here => jobs::here(&self.link, &self.st.cfg.weather),
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
@@ -1127,6 +1131,17 @@ impl App {
                 self.set(|c| c.weather.amap_key = key);
                 self.set_field(None);
             }
+            Field::QWeatherKey => {
+                let key = text.trim().to_string();
+                self.st.qweather_show = false;
+                self.set(|c| c.weather.qweather_key = key);
+                self.set_field(None);
+            }
+            Field::QWeatherHost => {
+                let host = text.trim().to_string();
+                self.set(|c| c.weather.qweather_host = host);
+                self.set_field(None);
+            }
             Field::Calendar => {
                 let from = text.trim().trim_matches('"').to_string();
                 if let Some(url) = smooth_core::feeds::calendar(&from).or_else(|| smooth_core::feeds::calendar_file(&from)) {
@@ -1185,6 +1200,8 @@ impl App {
                 self.set(|c| c.feeds.github = name)
             }
             Field::AmapKey => self.set(|c| c.weather.amap_key = t),
+            Field::QWeatherKey => self.set(|c| c.weather.qweather_key = t),
+            Field::QWeatherHost => self.set(|c| c.weather.qweather_host = t),
             Field::BarColor => {
                 if t.is_empty() {
                     self.set(|c| c.bar.backing_color.clear());

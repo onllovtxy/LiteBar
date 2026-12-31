@@ -92,6 +92,10 @@ choice!(
     AtRest { Greeting, Date, Weather, Words, Dot, Nothing }
 );
 choice!(
+    /// Which weather service provides forecasts and city lookup.
+    WeatherProvider { Amap, QWeather }
+);
+choice!(
     /// How the virtual desktops look on their island.
     Desks { Dots, Numbers }
 );
@@ -978,19 +982,37 @@ pub struct Home {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WeatherCfg {
+    pub provider: WeatherProvider,
     pub town: Option<Town>,
     /// Saved selectable cities for quick switching in the weather popup.
     pub towns: Vec<Town>,
     /// Amap (高德) Web Service API key.
     pub amap_key: String,
+    /// QWeather (和风天气) API key.
+    pub qweather_key: String,
+    /// QWeather (和风天气) dedicated API Host.
+    pub qweather_host: String,
     pub units: Units,
     /// How clean the air is, too.
     pub air: bool,
 }
 impl WeatherCfg {
+    pub fn qweather_host_clean(&self) -> String {
+        let s = self.qweather_host.trim();
+        let s = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
+        s.split('/').next().unwrap_or("").trim().to_string()
+    }
+    pub fn has_credentials(&self) -> bool {
+        match self.provider {
+            WeatherProvider::Amap => !self.amap_key.trim().is_empty(),
+            WeatherProvider::QWeather => !self.qweather_key.trim().is_empty() && !self.qweather_host_clean().is_empty(),
+        }
+    }
     pub fn same_town(a: &Town, b: &Town) -> bool {
         if !a.adcode.is_empty() && !b.adcode.is_empty() {
             a.adcode == b.adcode
+        } else if !a.qweather_id.is_empty() && !b.qweather_id.is_empty() {
+            a.qweather_id == b.qweather_id
         } else {
             a.name == b.name && a.region == b.region
         }
@@ -1381,7 +1403,16 @@ impl Default for Home {
 }
 impl Default for WeatherCfg {
     fn default() -> Self {
-        Self { town: None, towns: vec![], amap_key: String::new(), units: Units::Celsius, air: false }
+        Self {
+            provider: WeatherProvider::Amap,
+            town: None,
+            towns: vec![],
+            amap_key: String::new(),
+            qweather_key: String::new(),
+            qweather_host: String::new(),
+            units: Units::Celsius,
+            air: false,
+        }
     }
 }
 impl Default for SearchCfg {
@@ -1944,7 +1975,7 @@ seconds = 0
         let mut c = Config::default();
         c.general.language = "zh-cn".into();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
-        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4, adcode: String::new() });
+        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4, adcode: String::new(), qweather_id: String::new() });
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
@@ -2230,7 +2261,7 @@ seconds = 0
         let mut c = Config::parse("[weather]\namap_key = \"demo-key\"\n[weather.town]\nname = \"罗湖\"\nregion = \"广东\"\nlat = 22.55\nlon = 114.13\n");
         assert_eq!(c.weather.amap_key, "demo-key");
         assert_eq!(c.weather.all_towns().len(), 1);
-        let bj = Town { name: "朝阳区".into(), region: "北京市 · 110105".into(), lat: 39.9, lon: 116.4, adcode: "110105".into() };
+        let bj = Town { name: "朝阳区".into(), region: "北京市 · 110105".into(), lat: 39.9, lon: 116.4, adcode: "110105".into(), qweather_id: String::new() };
         c.weather.add_town(bj.clone());
         assert_eq!(c.weather.all_towns().len(), 2);
         assert_eq!(c.weather.town.as_ref().map(|t| t.adcode.as_str()), Some("110105"));
@@ -2241,5 +2272,12 @@ seconds = 0
         c.weather.remove_town(1);
         assert_eq!(c.weather.towns.len(), 1);
         assert_eq!(c.weather.town.as_ref().map(|t| t.name.as_str()), Some("罗湖"));
+        // QWeather host normalisation & credentials check.
+        c.weather.provider = WeatherProvider::QWeather;
+        assert!(!c.weather.has_credentials());
+        c.weather.qweather_key = "qw-secret".into();
+        c.weather.qweather_host = "https://abc.re.qweatherapi.com/v7".into();
+        assert_eq!(c.weather.qweather_host_clean(), "abc.re.qweatherapi.com");
+        assert!(c.weather.has_credentials());
     }
 }

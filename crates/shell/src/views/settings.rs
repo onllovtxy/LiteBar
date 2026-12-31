@@ -621,7 +621,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.downloads",
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.search_key", "switcher.same_app"],
-        Page::Feeds => &["weather.units", "weather.air"],
+        Page::Feeds => &["weather.provider", "weather.units", "weather.air"],
         Page::About => &["general.updates"],
     }
 }
@@ -930,8 +930,12 @@ fn islands(l: &mut List) {
             }
         }
         if i == Island::Weather && now.is_some() {
-            if cfg.weather.amap_key.trim().is_empty() {
-                l.button(tr("Amap API key"), "", tr("Settings"), Act::Open(What::Settings(Page::Feeds)));
+            if !cfg.weather.has_credentials() {
+                let title = match cfg.weather.provider {
+                    WeatherProvider::Amap => tr("Amap API key"),
+                    WeatherProvider::QWeather => tr("QWeather API key"),
+                };
+                l.button(title, "", tr("Settings"), Act::Open(What::Settings(Page::Feeds)));
             } else {
                 match &cfg.weather.town {
                     Some(t) => l.button(&t.name, "", tr("Settings"), Act::Open(What::Settings(Page::Feeds))),
@@ -1340,13 +1344,26 @@ fn feeds(l: &mut List) {
         .collect();
     let sub = l.room(Island::Weather);
     l.pick(tr("On the bar"), sub, &places);
-    l.secret_field(tr("Amap API key"), Field::AmapKey, tr("Enter Amap API key"), st.amap_show, Act::ShowAmapKey);
+    l.pick(
+        tr("Provider"),
+        "",
+        picks!(cfg.weather.provider, weather.provider; tr("Amap") => WeatherProvider::Amap, tr("QWeather") => WeatherProvider::QWeather),
+    );
+    match cfg.weather.provider {
+        WeatherProvider::Amap => {
+            l.secret_field(tr("Amap API key"), Field::AmapKey, tr("Enter Amap API key"), st.amap_show, Act::ShowAmapKey);
+        }
+        WeatherProvider::QWeather => {
+            l.field(tr("API Host"), "", Field::QWeatherHost, "xxx.qweatherapi.com");
+            l.secret_field(tr("QWeather API key"), Field::QWeatherKey, tr("Enter Amap API key"), st.qweather_show, Act::ShowQWeatherKey);
+        }
+    }
     let saved = cfg.weather.all_towns();
     for (idx, t) in saved.iter().enumerate() {
         let active = cfg.weather.town.as_ref().is_some_and(|cur| smooth_core::config::WeatherCfg::same_town(cur, t));
         l.town_row(&t.name, "", active, Act::Town(t.clone()), Act::RemoveTown(idx));
     }
-    let has_key = !cfg.weather.amap_key.trim().is_empty();
+    let has_key = cfg.weather.has_credentials();
     let search_sub = if let Some(err) = &st.town_error {
         l.warn = true;
         err.as_str()
@@ -1511,6 +1528,8 @@ mod tests {
             "weather.town",
             "weather.towns",
             "weather.amap_key",
+            "weather.qweather_key",
+            "weather.qweather_host",
             "feeds.github",
             "feeds.calendars",
         ];

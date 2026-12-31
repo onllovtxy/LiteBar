@@ -135,10 +135,11 @@ fn one_click_does_not_cut_the_connection() {
     assert!(click(&st, &other).is_none());
 
     // A password is hidden until somebody wants to see it, and nothing else ever is.
-    assert!(st.masked(Field::WifiPassword) && st.masked(Field::AmapKey) && !st.masked(Field::Search));
+    assert!(st.masked(Field::WifiPassword) && st.masked(Field::AmapKey) && st.masked(Field::QWeatherKey) && !st.masked(Field::Search));
     st.wifi_show = true;
     st.amap_show = true;
-    assert!(!st.masked(Field::WifiPassword) && !st.masked(Field::AmapKey));
+    st.qweather_show = true;
+    assert!(!st.masked(Field::WifiPassword) && !st.masked(Field::AmapKey) && !st.masked(Field::QWeatherKey));
 
     // One that could not be joined can be forgotten, if there is something to forget.
     (st.net.joining, st.net.failed) = (None, Some("other".into()));

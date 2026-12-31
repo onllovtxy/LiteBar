@@ -628,7 +628,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                     f.gap(12.0);
                     f.icon(g::SUN, 15.0, c.dim);
                     f.gap(6.0);
-                    let loading = st.cfg.weather.town.is_some() && !st.cfg.weather.amap_key.trim().is_empty() && st.weather_error.is_none();
+                    let loading = st.cfg.weather.town.is_some() && st.cfg.weather.has_credentials() && st.weather_error.is_none();
                     f.text(if loading { "…" } else { tr("Weather") }, 12.5, 400, c.dim);
                     f.gap(12.0);
                 }

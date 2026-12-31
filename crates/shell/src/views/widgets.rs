@@ -303,7 +303,9 @@ fn weather_facts(st: &State, c: &smooth_core::color::Palette, w: &smooth_core::f
     if let Some((rises, at)) = w.sun() {
         facts.push((if rises { tr("Sunrise") } else { tr("Sunset") }, st.clock(at), c.dim));
     }
-    if let Some(v) = w.air.map(|v| v[fahrenheit as usize]) {
+    if let Some((txt, warn)) = &w.air_text {
+        facts.push((tr("Air"), txt.clone(), if *warn { c.warn } else { c.dim }));
+    } else if let Some(v) = w.air.map(|v| v[fahrenheit as usize]) {
         let (word, col) = [(tr("good"), c.dim), (tr("moderate"), c.dim), (tr("poor"), c.warn), (tr("very poor"), c.warn)][air_level(v, fahrenheit)];
         facts.push((tr("Air"), format!("{v:.0} {word}"), col));
     }
@@ -340,11 +342,15 @@ fn town_picker(ui: &mut Ui, area: Rect, town: &str) {
 fn weather(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(w) = &st.weather else {
-        let has_key = !st.cfg.weather.amap_key.trim().is_empty();
+        let has_key = st.cfg.weather.has_credentials();
         if !has_key {
             let btn = a.cut_bottom(34.0);
             a.cut_bottom(8.0);
-            ui.empty(a, g::SUN, tr("Amap API key"), "");
+            let title = match st.cfg.weather.provider {
+                smooth_core::config::WeatherProvider::Amap => tr("Amap API key"),
+                smooth_core::config::WeatherProvider::QWeather => tr("QWeather API key"),
+            };
+            ui.empty(a, g::SUN, title, "");
             ui.button(btn, Some(g::SETTINGS), tr("Open settings"), Kind::Primary, Act::Open(What::Settings(Page::Feeds)));
             return;
         }
@@ -655,7 +661,7 @@ mod tests {
         let first = Date::new(2026, 12, 24);
         let day = |i| Day { date: first.add(i), low: -20.0, high: 30.0, sky: Sky::Rain, rain: 100.0, uv: None, sun: None, desc: None };
         let days: Vec<_> = (0..7).map(day).collect();
-        st.weather = Some(Weather { at: (first, 0), temp: 1.0, feels: Some(1.0), wind: 1.0, wind_text: None, weather_text: None, humidity: 1.0, sky: Sky::Rain, day: true, air: None, hours: vec![], days });
+        st.weather = Some(Weather { at: (first, 0), temp: 1.0, feels: Some(1.0), wind: 1.0, wind_text: None, weather_text: None, humidity: 1.0, sky: Sky::Rain, day: true, air: None, air_text: None, hours: vec![], days });
         for (h, n) in [(1080.0, 7), (305.0, 5), (260.0, 3)] {
             let ctx = Ctx { apps: 10, monitor: 1, w: 960.0, h };
             let (w, tall) = size(&st, ctx, &What::Weather);

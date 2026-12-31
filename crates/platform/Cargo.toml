@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 smooth-core.workspace = true
+miniz_oxide.workspace = true
 serde_json.workspace = true
 windows.workspace = true
 windows-core.workspace = true

@@ -185,6 +185,8 @@ pub enum Field {
     WifiPassword,
     Town,
     AmapKey,
+    QWeatherKey,
+    QWeatherHost,
     Github,
     Calendar,
     /// Custom hex background colour for the full-width bar strip.
@@ -376,6 +378,7 @@ pub enum Act {
     /// Shows the password that is being typed, or hides it again.
     ShowPassword,
     ShowAmapKey,
+    ShowQWeatherKey,
     /// Asks whether to forget this network, or stops asking.
     AskForget(Option<String>),
     Forget(String),
@@ -811,6 +814,7 @@ pub struct State {
     /// Whether that password can be read while it is typed.
     pub wifi_show: bool,
     pub amap_show: bool,
+    pub qweather_show: bool,
     /// The network in use, when it was clicked.
     pub wifi_open: Option<String>,
     /// The network that is forgotten if somebody says yes.
@@ -1011,6 +1015,7 @@ impl State {
             wifi_ask: None,
             wifi_show: false,
             amap_show: false,
+            qweather_show: false,
             wifi_open: None,
             wifi_forget: None,
             switch: vec![],
@@ -1102,7 +1107,9 @@ impl State {
     }
     /// Whether dots stand for what is typed here.
     pub fn masked(&self, f: Field) -> bool {
-        f == Field::WifiPassword && !self.wifi_show || f == Field::AmapKey && !self.amap_show
+        f == Field::WifiPassword && !self.wifi_show
+            || f == Field::AmapKey && !self.amap_show
+            || f == Field::QWeatherKey && !self.qweather_show
     }
     /// The time at `secs` as the bar shows it.
     pub fn bar_clock(&self, secs: i64) -> String {
