@@ -608,6 +608,10 @@ impl App {
                 self.st.wifi_show ^= true;
                 self.dirty |= topic::VIEW | topic::EDIT;
             }
+            Act::ShowAmapKey => {
+                self.st.amap_show ^= true;
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
             Act::AskForget(ssid) => {
                 self.st.wifi_forget = ssid;
                 self.dirty |= topic::VIEW;
@@ -1119,6 +1123,7 @@ impl App {
             }
             Field::AmapKey => {
                 let key = text.trim().to_string();
+                self.st.amap_show = false;
                 self.set(|c| c.weather.amap_key = key);
                 self.set_field(None);
             }

@@ -3182,6 +3182,7 @@ impl App {
             }
             What::Settings(page) => {
                 self.st.drafts.remove(&Field::Find);
+                self.st.amap_show = false;
                 let c = &self.st.cfg;
                 for (f, t) in [
                     (Field::Name, &c.general.name),
@@ -3215,6 +3216,7 @@ impl App {
         }
         self.clear_tray_menu();
         self.close_menu();
+        self.st.amap_show = false;
         self.shown.tip = None;
         let origin = self.release_start();
         let Some(p) = self.shown.panel.take() else { return };

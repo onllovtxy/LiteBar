@@ -359,6 +359,19 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    fn secret_field(&mut self, title: &str, f: Field, hint: &str, shown: bool, toggle: Act) {
+        let fw = (self.a.w - 2.0 * ROW_PAD) * 0.36;
+        let total = fw + 38.0;
+        let Some(q) = self.row(title, "", total) else { return };
+        let eye = rect(q.right() - 32.0, q.cy() - 16.0, 32.0, 32.0);
+        let box_r = rect(eye.x - 6.0 - fw, q.cy() - 17.0, fw, 34.0);
+        self.ui.field(box_r, f, hint, None, 13.0);
+        if let Some(s) = self.ui.out.spots.last_mut() {
+            s.detail = title.into();
+        }
+        let s = self.ui.icon_button(eye, if shown { g::HIDE } else { g::SEE }, tr("Show password"), toggle);
+        s.role = Role::Toggle(shown);
+    }
 }
 
 macro_rules! picks {
@@ -1327,7 +1340,7 @@ fn feeds(l: &mut List) {
         .collect();
     let sub = l.room(Island::Weather);
     l.pick(tr("On the bar"), sub, &places);
-    l.field(tr("Amap API key"), "", Field::AmapKey, tr("Enter Amap API key"));
+    l.secret_field(tr("Amap API key"), Field::AmapKey, tr("Enter Amap API key"), st.amap_show, Act::ShowAmapKey);
     let saved = cfg.weather.all_towns();
     for (idx, t) in saved.iter().enumerate() {
         let active = cfg.weather.town.as_ref().is_some_and(|cur| smooth_core::config::WeatherCfg::same_town(cur, t));
