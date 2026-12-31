@@ -159,8 +159,9 @@ impl App {
             Ev::Touch(h, t, x, y) => self.touch(h, t, x, y),
             // Somebody else may use it as well.
             Ev::Keyboard(h, at) if self.keyboard == Some(h) => self.make_room(h, at),
-            Ev::Key(k) => self.key_down(k),
-            Ev::Char(c) => self.typed(c),
+            Ev::Key(k, m) => self.key_down(k, m),
+            Ev::Char(c, m) => self.typed(c, m),
+            Ev::Paste => self.paste_active(),
             Ev::Ime(ime) => self.ime(ime),
             _ => {}
         }
@@ -1039,16 +1040,17 @@ impl App {
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
         match s {
             Slide::Volume => {
-                if self.st.sound.muted && v > 0.0 {
-                    let _ = self.to.audio.send(audio::Cmd::ToggleMute);
-                }
-                (self.st.sound.volume, self.st.sound.muted) = (v, false);
+                let v = (v * 100.0).round() / 100.0;
+                let muted = v <= 0.005;
+                (self.st.sound.volume, self.st.sound.muted) = (v, muted);
                 let _ = self.to.audio.send(audio::Cmd::Volume(v));
                 self.dirty |= topic::SOUND;
             }
             Slide::App(exe) => {
+                let v = (v * 100.0).round() / 100.0;
+                let muted = v <= 0.005;
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
-                    (x.volume, x.muted) = (v, false);
+                    (x.volume, x.muted) = (v, muted);
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;
@@ -1397,10 +1399,9 @@ impl App {
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
         let _ = self.to.audio.send(audio::Cmd::Step(steps));
-        self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
-        if steps > 0 {
-            self.st.sound.muted = false;
-        }
+        let v = ((self.st.sound.volume * 100.0).round() + steps as f32).clamp(0.0, 100.0) / 100.0;
+        self.st.sound.volume = v;
+        self.st.sound.muted = v <= 0.005;
         self.volume_shown();
     }
     pub fn volume_shown(&mut self) {
@@ -1506,6 +1507,11 @@ impl App {
                     t.insert(&s);
                 }
             }
+            VK_INSERT if shift && !ctrl => {
+                if let Some(s) = clipboard::read_text(host) {
+                    t.insert(&s);
+                }
+            }
             _ => return false,
         }
         self.dirty |= topic::EDIT;
@@ -1542,8 +1548,21 @@ impl App {
             }
         }
     }
-    pub fn typed(&mut self, c: char) {
-        if self.key_used || c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
+    pub fn paste_active(&mut self) {
+        if self.shown.menu.is_some() || self.composing() {
+            return;
+        }
+        if self.st.field.is_none() {
+            self.set_field(self.home_field());
+        }
+        let Some(f) = self.st.field else { return };
+        self.show_focus(None);
+        if self.edit_key(f, VK_V, true, false) {
+            self.edited(f);
+        }
+    }
+    pub fn typed(&mut self, c: char, mods: win::Mods) {
+        if self.key_used || c.is_control() || mods.ctrl && !mods.alt {
             return;
         }
         if let Some(m) = &self.shown.menu {
@@ -1583,7 +1602,7 @@ impl App {
 
     // The keyboard.
 
-    fn key_down(&mut self, k: u16) {
+    fn key_down(&mut self, k: u16, mods: win::Mods) {
         let k = VIRTUAL_KEY(k);
         self.key_used = false;
         if matches!(self.grab, Grab::Start { .. }) {
@@ -1597,7 +1616,7 @@ impl App {
         if self.composing() {
             return;
         }
-        let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
+        let (ctrl, shift) = (mods.ctrl, mods.shift);
         if self.shown.panel.is_none() && self.shown.menu.is_none() {
             return;
         }
@@ -1666,6 +1685,9 @@ impl App {
             }
             VK_APPS | VK_F10 if (k == VK_APPS || shift) && !menu => return self.press_focus(true),
             _ => {}
+        }
+        if !menu && self.focus.is_none() && self.st.field.is_none() && ((k == VK_V && ctrl) || (k == VK_INSERT && shift && !ctrl)) {
+            self.set_field(self.home_field());
         }
         if let (Some(f), None) = (self.st.field, self.focus) {
             if self.edit_key(f, k, ctrl, shift) {

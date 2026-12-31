@@ -986,20 +986,35 @@ static BANNER: Mutex<(Option<Stood>, isize)> = Mutex::new((None, 0));
 /// Below every screen.
 const BELOW: i32 = 30000;
 
-/// The window all banners share. Its name depends on the language, and the notification centre belongs to the same
-/// program, but is narrower.
-fn is_banner(h: HWND) -> bool {
+/// A `CoreWindow` owned by Windows' shell notification host (`ShellExperienceHost` or `ShellHost`).
+fn is_banner_host(h: HWND) -> bool {
     unsafe {
-        let (mut r, mut p) = (RECT::default(), 0);
-        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !banner_wide(r.right - r.left, GetDpiForWindow(h)) {
+        if class(h) != "Windows.UI.Core.CoreWindow" {
             return false;
         }
+        let mut p = 0;
         GetWindowThreadProcessId(h, Some(&mut p));
-        process_path(p).is_some_and(|e| file_stem(&e).eq_ignore_ascii_case("ShellExperienceHost"))
+        process_path(p).is_some_and(|e| {
+            let s = file_stem(&e);
+            s.eq_ignore_ascii_case("ShellExperienceHost") || s.eq_ignore_ascii_case("ShellHost")
+        })
     }
 }
+/// The window all banners share. Its name depends on the language, and the notification centre belongs to the same
+/// program, but is narrower (`360` DIP vs `396` DIP).
+fn is_banner(h: HWND) -> bool {
+    unsafe {
+        let mut r = RECT::default();
+        is_banner_host(h) && GetWindowRect(h, &mut r).is_ok() && banner_wide(r.right - r.left, GetDpiForWindow(h))
+    }
+}
+fn is_tracked_banner(h: HWND) -> bool {
+    let k = id(h);
+    let b = BANNER.lock().unwrap();
+    b.1 == k || b.0.is_some_and(|s| s.0 == k)
+}
 fn banner_wide(w: i32, dpi: u32) -> bool {
-    (w * 96 - 396 * dpi as i32).abs() <= 2 * 96
+    dpi > 0 && w * 96 >= 380 * dpi as i32 && w * 96 <= 412 * dpi as i32
 }
 fn put(h: HWND, x: i32, y: i32) {
     let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
@@ -1013,7 +1028,33 @@ fn put_away(h: HWND) -> bool {
         return false;
     }
     put(h, r.left, BELOW);
-    b.0.replace((id(h), r.left, r.top)).is_none()
+    match &mut b.0 {
+        Some(stood) if stood.0 == id(h) => {
+            if r.bottom > r.top {
+                *stood = (id(h), r.left, r.top);
+            }
+            false
+        }
+        slot => {
+            *slot = Some((id(h), r.left, r.top));
+            true
+        }
+    }
+}
+/// Put away any notification banner that is already on screen when hiding turns on.
+pub fn hide_banners() {
+    if !NO_BANNERS.load(Relaxed) {
+        return;
+    }
+    unsafe extern "system" fn one(h: HWND, _: LPARAM) -> BOOL {
+        if is_banner(h) {
+            let _ = put_away(h);
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let _ = EnumWindows(Some(one), LPARAM(0));
+    }
 }
 /// Bring back the banner that was just put away. `false` if there is none.
 pub fn let_banner() -> bool {
@@ -1045,7 +1086,14 @@ pub fn watch(post: Post<Change>) {
             return;
         }
         let what = match ev {
-            EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED if (NO_BANNERS.load(Relaxed) || BANNERS.get().is_some()) && is_banner(h) => return banner(h, ev == EVENT_OBJECT_UNCLOAKED),
+            EVENT_OBJECT_CLOAKED if is_tracked_banner(h) || (BANNERS.get().is_some() && is_banner(h)) => return banner(h, false),
+            EVENT_OBJECT_UNCLOAKED if NO_BANNERS.load(Relaxed) && is_banner_host(h) => return banner(h, true),
+            EVENT_OBJECT_HIDE => {
+                if is_tracked_banner(h) {
+                    banner(h, false);
+                }
+                return;
+            }
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
                 Change::Foreground
@@ -1064,6 +1112,7 @@ pub fn watch(post: Post<Change>) {
                 match class(h).as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
                     ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),
+                    "Windows.UI.Core.CoreWindow" if NO_BANNERS.load(Relaxed) && is_banner_host(h) => return banner(h, true),
                     _ => return,
                 }
                 // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
@@ -1103,7 +1152,7 @@ pub fn watch(post: Post<Change>) {
         }
         let e = EVENT_OBJECT_LOCATIONCHANGE;
         BANNERS.set(Some(unsafe { SetWinEventHook(e, e, None, Some(moved), 0, GetWindowThreadProcessId(h, None), WINEVENT_OUTOFCONTEXT) }));
-        if put_away(h) {
+        if is_banner(h) && put_away(h) {
             tell(Change::Banner);
         }
     }
@@ -1129,7 +1178,7 @@ pub fn watch(post: Post<Change>) {
             (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
             (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-            (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
+            (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
         ] {
             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }

@@ -128,7 +128,7 @@ fn borderless_start() -> Result<()> {
                 assert!(app.panel().is_some());
                 app.event(Ev::Release(input, win::Button::Left, pt.x, pt.y));
             }
-            "escape" => app.event(Ev::Key(VK_ESCAPE.0)),
+            "escape" => app.event(Ev::Key(VK_ESCAPE.0, win::Mods::default())),
             _ => app.key(keys::Key::Win),
         }
         app.run.hands_off = true;
@@ -352,7 +352,7 @@ fn interaction_regression() -> Result<()> {
     app.settle();
     app.act(Act::EditFolder(1), app.keyboard());
     for c in "常用工具".chars() {
-        app.typed(c);
+        app.typed(c, win::Mods::default());
     }
     app.submit(Field::FolderName);
     assert_eq!(app.st.cfg.bar.start_pins.as_ref().unwrap().folder(1).unwrap().name, "常用工具");

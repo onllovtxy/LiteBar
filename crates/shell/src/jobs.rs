@@ -512,44 +512,38 @@ fn fetch_qweather_weather(town: &Town, cfg: &smooth_core::config::WeatherCfg) ->
     let key = cfg.qweather_key.trim();
     let host = cfg.qweather_host_clean();
     if key.is_empty() || host.is_empty() {
-        return Err(smooth_core::i18n::tr("Enter an Amap API key in settings first").into());
+        return Err(smooth_core::i18n::tr("QWeather API key").into());
     }
     let headers = [("X-QW-Api-Key", key), ("Accept-Encoding", "gzip")];
     let lang = qweather_lang();
     let mut lat = town.lat;
     let mut lon = town.lon;
-    let loc = if !town.qweather_id.is_empty() {
-        town.qweather_id.clone()
-    } else if lat != 0.0 || lon != 0.0 {
-        format!("{lon:.2},{lat:.2}")
-    } else if !town.name.is_empty() {
-        let lookup = format!("https://{host}/geo/v2/city/lookup?location={}&lang={lang}", smooth_core::search::encode(&town.name));
+    if lat == 0.0 && lon == 0.0 {
+        let q = if !town.qweather_id.is_empty() {
+            town.qweather_id.as_str()
+        } else if !town.name.is_empty() {
+            town.name.as_str()
+        } else {
+            return Err("City not found".into());
+        };
+        let lookup = format!("https://{host}/geo/v2/city/lookup?location={}&lang={lang}", smooth_core::search::encode(q));
         let j = os::web::get_with_headers(&lookup, &headers).map_err(|e| e.message())?;
         let found = feeds::qweather_towns(&j)?.into_iter().next().ok_or_else(|| "City not found".to_string())?;
         lat = found.lat;
         lon = found.lon;
-        found.qweather_id
-    } else {
-        return Err("City not found".into());
-    };
-    let eloc = smooth_core::search::encode(&loc);
-    let now_url = format!("https://{host}/v7/weather/now?location={eloc}&lang={lang}");
-    let h24_url = format!("https://{host}/v7/weather/24h?location={eloc}&lang={lang}");
-    let d7_url = format!("https://{host}/v7/weather/7d?location={eloc}&lang={lang}");
-    let now_json = os::web::get_with_headers(&now_url, &headers).map_err(|e| e.message())?;
-    let hours_json = os::web::get_with_headers(&h24_url, &headers).ok();
-    let days_json = os::web::get_with_headers(&d7_url, &headers).ok();
-    let air_json = if lat != 0.0 || lon != 0.0 {
-        let air_v1 = format!("https://{host}/airquality/v1/current/{lat:.2}/{lon:.2}?lang={lang}");
-        os::web::get_with_headers(&air_v1, &headers).ok().or_else(|| {
-            let air_v7 = format!("https://{host}/v7/air/now?location={eloc}&lang={lang}");
-            os::web::get_with_headers(&air_v7, &headers).ok()
-        })
-    } else {
-        let air_v7 = format!("https://{host}/v7/air/now?location={eloc}&lang={lang}");
-        os::web::get_with_headers(&air_v7, &headers).ok()
-    };
-    feeds::qweather_weather(&now_json, hours_json.as_deref(), days_json.as_deref(), air_json.as_deref())
+    }
+    let cur_url = format!("https://{host}/weather/v1/current/{lat:.2}/{lon:.2}?lang={lang}&localTime=true");
+    let hours_url = format!("https://{host}/weather/v1/hourly/{lat:.2}/{lon:.2}?hours=168&lang={lang}&localTime=true");
+    let hours24_url = format!("https://{host}/weather/v1/hourly/{lat:.2}/{lon:.2}?hours=24&lang={lang}&localTime=true");
+    let days_url = format!("https://{host}/weather/v1/daily/{lat:.2}/{lon:.2}?days=7&lang={lang}&localTime=true");
+    let air_url = format!("https://{host}/airquality/v1/current/{lat:.2}/{lon:.2}?lang={lang}");
+    let cur_json = os::web::get_with_headers(&cur_url, &headers).map_err(|e| e.message())?;
+    let hours_json = os::web::get_with_headers(&hours_url, &headers)
+        .ok()
+        .or_else(|| os::web::get_with_headers(&hours24_url, &headers).ok());
+    let days_json = os::web::get_with_headers(&days_url, &headers).ok();
+    let air_json = os::web::get_with_headers(&air_url, &headers).ok();
+    feeds::qweather_weather(&cur_json, hours_json.as_deref(), days_json.as_deref(), air_json.as_deref())
 }
 
 pub fn songs(link: &Link, key: String, url: String) {

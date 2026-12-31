@@ -387,25 +387,78 @@ pub fn qweather_air(json: &str) -> Option<(String, bool)> {
     None
 }
 
-/// Parse QWeather `/v7/weather/now` combined with optional `/v7/weather/24h`, `/v7/weather/7d`, and air quality JSON.
+fn qw_percent(v: f32) -> f32 {
+    if (0.0..=1.0).contains(&v) {
+        v * 100.0
+    } else {
+        v
+    }
+}
+
+/// Parse QWeather Weather API v1 (`/weather/v1/current`, `/hourly`, `/daily`) or legacy `/v7/weather/*` JSON,
+/// combined with optional Air Quality v1 (`/airquality/v1/current`) JSON.
 pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Option<&str>, air_json: Option<&str>) -> Result<Weather, String> {
     let nv: Value = serde_json::from_str(now_json).map_err(|_| "Invalid response".to_string())?;
-    if amap_str(&nv, "code") != "200" {
+    if nv.get("error").is_some() {
         return Err(qweather_error(&nv));
     }
-    let now = nv.get("now").ok_or_else(|| "No weather data".to_string())?;
-    let temp = amap_num(now, &["temp"]).ok_or_else(|| "Missing temperature".to_string())?;
-    let feels = amap_num(now, &["feelsLike"]);
-    let wind = amap_num(now, &["windSpeed"]).unwrap_or(0.0);
-    let humidity = amap_num(now, &["humidity"]).unwrap_or(0.0);
-    let text = amap_str(now, "text");
-    let icon = amap_str(now, "icon");
-    let at = moment(&now["obsTime"]).or_else(|| moment(&nv["updateTime"])).unwrap_or((Date::new(2026, 1, 1), 12 * 60));
+    let (temp, feels, wind, humidity, text, icon, at, cur_uv) = if nv.get("temperature").is_some() {
+        let temp = amap_num(&nv["temperature"], &["value"]).ok_or_else(|| "Missing temperature".to_string())?;
+        let feels = amap_num(&nv["feelsLike"], &["value"]);
+        let raw_wind = amap_num(&nv["wind"]["speed"], &["value"]).unwrap_or(0.0);
+        let wind = if amap_str(&nv["wind"]["speed"], "unit").eq_ignore_ascii_case("m/s") { raw_wind * 3.6 } else { raw_wind };
+        let humidity = amap_num(&nv, &["humidity"]).map(qw_percent).unwrap_or(0.0);
+        let text = amap_str(&nv["condition"], "text").to_string();
+        let icon = amap_str(&nv["condition"], "code").to_string();
+        let at = moment(&nv["validTime"]).or_else(|| moment(&nv["metadata"]["generateTime"])).unwrap_or((Date::new(2026, 1, 1), 12 * 60));
+        let cur_uv = amap_num(&nv, &["uvIndex"]);
+        (temp, feels, wind, humidity, text, icon, at, cur_uv)
+    } else if amap_str(&nv, "code") == "200" {
+        let now = nv.get("now").ok_or_else(|| "No weather data".to_string())?;
+        let temp = amap_num(now, &["temp"]).ok_or_else(|| "Missing temperature".to_string())?;
+        let feels = amap_num(now, &["feelsLike"]);
+        let wind = amap_num(now, &["windSpeed"]).unwrap_or(0.0);
+        let humidity = amap_num(now, &["humidity"]).unwrap_or(0.0);
+        let text = amap_str(now, "text").to_string();
+        let icon = amap_str(now, "icon").to_string();
+        let at = moment(&now["obsTime"]).or_else(|| moment(&nv["updateTime"])).unwrap_or((Date::new(2026, 1, 1), 12 * 60));
+        (temp, feels, wind, humidity, text, icon, at, None)
+    } else {
+        return Err(qweather_error(&nv));
+    };
 
     let mut days = Vec::new();
     if let Some(dj) = days_json {
         if let Ok(dv) = serde_json::from_str::<Value>(dj) {
-            if amap_str(&dv, "code") == "200" {
+            if let Some(list) = dv["days"].as_array() {
+                for d in list {
+                    let Some(date) = moment(&d["forecastStartTime"])
+                        .map(|m| m.0)
+                        .or_else(|| Date::parse(amap_str(d, "forecastStartTime").get(..10).unwrap_or("")))
+                    else {
+                        continue;
+                    };
+                    let Some(t_min) = amap_num(&d["temperatureMin"], &["value"]) else { continue };
+                    let Some(t_max) = amap_num(&d["temperatureMax"], &["value"]) else { continue };
+                    let (low, high) = if t_min <= t_max { (t_min, t_max) } else { (t_max, t_min) };
+                    let day_cond = if d["daytime"]["condition"].is_object() { &d["daytime"]["condition"] } else { &d["nighttime"]["condition"] };
+                    let day_text = amap_str(day_cond, "text");
+                    let day_code = amap_str(day_cond, "code");
+                    let sun = moment(&d["astro"]["sunrise"]).map(|m| m.1).zip(moment(&d["astro"]["sunset"]).map(|m| m.1)).filter(|(r, s)| r < s);
+                    let p_day = amap_num(&d["daytime"]["precipitation"], &["probability"]).map(qw_percent).unwrap_or(0.0);
+                    let p_night = amap_num(&d["nighttime"]["precipitation"], &["probability"]).map(qw_percent).unwrap_or(0.0);
+                    days.push(Day {
+                        date,
+                        low,
+                        high,
+                        sky: qweather_sky(day_code, day_text),
+                        rain: p_day.max(p_night),
+                        uv: amap_num(d, &["uvIndexMax", "uvIndex"]),
+                        sun,
+                        desc: (!day_text.is_empty()).then(|| day_text.to_string()),
+                    });
+                }
+            } else if amap_str(&dv, "code") == "200" {
                 for d in dv["daily"].as_array().into_iter().flatten() {
                     let Some(date) = Date::parse(amap_str(d, "fxDate")) else { continue };
                     let Some(t_min) = amap_num(d, &["tempMin"]) else { continue };
@@ -427,9 +480,14 @@ pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Opt
             }
         }
     }
+    if let (Some(first), Some(uv)) = (days.first_mut(), cur_uv) {
+        if first.uv.is_none() {
+            first.uv = Some(uv);
+        }
+    }
 
     let today_sun = days.iter().find(|d| d.date == at.0).and_then(|d| d.sun);
-    let is_day_min = |m: i64| match today_sun {
+    let is_day_on = |date: Date, m: i64| match days.iter().find(|d| d.date == date).and_then(|d| d.sun).or(today_sun) {
         Some((rise, set)) => m >= rise && m < set,
         None => (6 * 60..18 * 60).contains(&m),
     };
@@ -437,7 +495,23 @@ pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Opt
     let mut hours = Vec::new();
     if let Some(hj) = hours_json {
         if let Ok(hv) = serde_json::from_str::<Value>(hj) {
-            if amap_str(&hv, "code") == "200" {
+            if let Some(list) = hv["hours"].as_array() {
+                for h in list {
+                    let Some((date, m)) = moment(&h["forecastTime"]) else { continue };
+                    let Some(htemp) = amap_num(&h["temperature"], &["value"]) else { continue };
+                    let rain = amap_num(&h["precipitation"], &["probability"]).map(qw_percent).unwrap_or(0.0);
+                    let htext = amap_str(&h["condition"], "text");
+                    let hcode = amap_str(&h["condition"], "code");
+                    hours.push(Hour {
+                        date,
+                        hour: (m / 60) as u8,
+                        temp: htemp,
+                        sky: qweather_sky(hcode, htext),
+                        rain,
+                        light: is_day_on(date, m),
+                    });
+                }
+            } else if amap_str(&hv, "code") == "200" {
                 for h in hv["hourly"].as_array().into_iter().flatten() {
                     let Some((date, m)) = moment(&h["fxTime"]) else { continue };
                     let Some(htemp) = amap_num(h, &["temp"]) else { continue };
@@ -449,7 +523,7 @@ pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Opt
                         temp: htemp,
                         sky: qweather_sky(amap_str(h, "icon"), htext),
                         rain,
-                        light: is_day_min(m),
+                        light: is_day_on(date, m),
                     });
                 }
             }
@@ -457,6 +531,7 @@ pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Opt
     }
 
     let air_text = air_json.and_then(qweather_air);
+    let sky = qweather_sky(&icon, &text);
 
     Ok(Weather {
         at,
@@ -464,10 +539,10 @@ pub fn qweather_weather(now_json: &str, hours_json: Option<&str>, days_json: Opt
         feels,
         wind,
         wind_text: None,
-        weather_text: (!text.is_empty()).then(|| text.to_string()),
+        weather_text: (!text.is_empty()).then_some(text),
         humidity,
-        sky: qweather_sky(icon, text),
-        day: is_day_min(at.1),
+        sky,
+        day: is_day_on(at.0, at.1),
         air: None,
         air_text,
         hours,
@@ -896,17 +971,27 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].name.as_str(), list[0].qweather_id.as_str(), list[0].region.as_str()), ("罗湖", "101280603", "广东省 · 深圳"));
 
+        let v1_cur = r#"{"validTime":"2026-12-31T13:30+08:00","condition":{"text":"阴","code":"104"},"temperature":{"value":20.27,"unit":"°C"},"feelsLike":{"value":20.65,"unit":"°C"},"humidity":0.69,"wind":{"speed":{"value":1.53,"unit":"m/s"}},"uvIndex":1}"#;
+        let v1_hours = r#"{"hours":[{"forecastTime":"2026-12-31T14:00+08:00","condition":{"text":"小雨","code":"305"},"temperature":{"value":20.5,"unit":"°C"},"precipitation":{"probability":0.6}},{"forecastTime":"2026-12-31T15:00+08:00","condition":{"text":"多云","code":"101"},"temperature":{"value":21.0,"unit":"°C"},"precipitation":{"probability":0.2}}]}"#;
+        let v1_days = r#"{"days":[{"forecastStartTime":"2026-12-31T00:00+08:00","astro":{"sunrise":"2026-12-31T06:59+08:00","sunset":"2026-12-31T17:40+08:00"},"temperatureMax":{"value":20.27,"unit":"°C"},"temperatureMin":{"value":14.03,"unit":"°C"},"uvIndexMax":2,"daytime":{"condition":{"text":"阴","code":"104"},"precipitation":{"probability":0.08}},"nighttime":{"condition":{"text":"小雨","code":"305"},"precipitation":{"probability":0.35}}}]}"#;
+        let air = r#"{"indexes":[{"code":"cn-mee","aqi":70,"level":"2","category":"良"}]}"#;
+        let w = qweather_weather(v1_cur, Some(v1_hours), Some(v1_days), Some(air)).unwrap();
+        assert!((w.temp - 20.27).abs() < 0.01 && (w.feels.unwrap() - 20.65).abs() < 0.01);
+        assert!((w.wind - 1.53 * 3.6).abs() < 0.05 && (w.humidity - 69.0).abs() < 0.1);
+        assert_eq!((w.sky, w.day, w.weather_text.as_deref()), (Sky::Cloudy, true, Some("阴")));
+        assert_eq!(w.air_text, Some(("70 良".into(), false)));
+        assert_eq!(w.hours.len(), 2);
+        assert_eq!((w.hours[0].hour, w.hours[0].sky, w.hours[0].rain.round() as i32), (14, Sky::Rain, 60));
+        assert_eq!(w.days.len(), 1);
+        assert_eq!((w.days[0].low.round() as i32, w.days[0].high.round() as i32, w.days[0].rain.round() as i32, w.days[0].uv, w.days[0].sun), (14, 20, 35, Some(2.0), Some((6 * 60 + 59, 17 * 60 + 40))));
+        assert!(qweather_weather(r#"{"error":{"status":403,"title":"Deprecated","detail":"This API has been deprecated"}}"#, None, None, None).is_err());
+
+        // Legacy v7 payload still parses cleanly.
         let now = r#"{"code":"200","now":{"obsTime":"2026-12-31T10:30+08:00","temp":"21","feelsLike":"20","icon":"305","text":"小雨","windSpeed":"8","humidity":"82"}}"#;
         let h24 = r#"{"code":"200","hourly":[{"fxTime":"2026-12-31T11:00+08:00","temp":"22","icon":"305","text":"小雨","pop":"60"},{"fxTime":"2026-12-31T12:00+08:00","temp":"23","icon":"101","text":"多云","pop":"20"}]}"#;
         let d7 = r#"{"code":"200","daily":[{"fxDate":"2026-12-31","sunrise":"07:03","sunset":"17:48","tempMax":"23","tempMin":"15","iconDay":"305","textDay":"小雨","uvIndex":"3"}]}"#;
-        let air = r#"{"indexes":[{"code":"cn-mee","aqi":46,"level":"1","category":"优"}]}"#;
-        let w = qweather_weather(now, Some(h24), Some(d7), Some(air)).unwrap();
-        assert_eq!((w.temp, w.feels, w.wind, w.humidity, w.sky, w.day), (21.0, Some(20.0), 8.0, 82.0, Sky::Rain, true));
-        assert_eq!(w.air_text, Some(("46 优".into(), false)));
-        assert_eq!(w.hours.len(), 2);
-        assert_eq!((w.hours[0].hour, w.hours[0].rain), (11, 60.0));
-        assert_eq!(w.days.len(), 1);
-        assert_eq!((w.days[0].low, w.days[0].high, w.days[0].uv, w.days[0].sun), (15.0, 23.0, Some(3.0), Some((7 * 60 + 3, 17 * 60 + 48))));
+        let w7 = qweather_weather(now, Some(h24), Some(d7), Some(air)).unwrap();
+        assert_eq!((w7.temp, w7.feels, w7.wind, w7.humidity, w7.sky, w7.day), (21.0, Some(20.0), 8.0, 82.0, Sky::Rain, true));
         assert!(qweather_weather(r#"{"code":"401"}"#, None, None, None).is_err());
     }
 }

@@ -46,6 +46,16 @@ pub enum Ime {
     End,
 }
 
+/// Modifier keys held at the exact instant a Windows input message was dispatched.
+/// Capturing these in the window procedure avoids losing fast macro chords (such as
+/// AutoHotkey/mouse-button `Ctrl+V`) whose `WM_KEYUP` is drained in the same `PeekMessageW` batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
 /// What happened, in the order it happened. The first number is the window, points are desktop pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev {
@@ -60,8 +70,9 @@ pub enum Ev {
     Touch(isize, Touch, i32, i32),
     /// The keyboard on the screen came up over this part of the desktop (`left, top, right, bottom`), or went away.
     Keyboard(isize, Option<(i32, i32, i32, i32)>),
-    Key(u16),
-    Char(char),
+    Key(u16, Mods),
+    Char(char, Mods),
+    Paste,
     Ime(Ime),
     Active(isize, bool),
     /// The shell hook: code and window.
@@ -282,14 +293,26 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_POINTERCAPTURECHANGED if finger(w) => push(Ev::Touch(me, Touch::Lost, 0, 0)),
             WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                // Keys consumed by an input method arrive as VK_PROCESSKEY; do not fire shell shortcuts for them.
-                if w.0 as u16 != VK_PROCESSKEY.0 {
-                    push(Ev::Key(w.0 as u16));
+                let km = mods();
+                let mut vk = w.0 as u16;
+                // Keys consumed by an input method arrive as VK_PROCESSKEY; recover Ctrl shortcuts when not composing.
+                if vk == VK_PROCESSKEY.0 && km.ctrl && !km.alt && !ime_composing(h) {
+                    let real = ImmGetVirtualKey(h) as u16;
+                    if real != 0 && real != VK_PROCESSKEY.0 {
+                        vk = real;
+                    }
+                }
+                if vk != VK_PROCESSKEY.0 {
+                    push(Ev::Key(vk, km));
                 }
                 // Alt+F4 must reach nobody, F10 must not open a menu.
                 if m == WM_KEYDOWN {
                     return LRESULT(0);
                 }
+            }
+            WM_PASTE => {
+                push(Ev::Paste);
+                return LRESULT(0);
             }
             WM_SYSCOMMAND | WM_CLOSE => return LRESULT(0),
             WM_IME_SETCONTEXT => {
@@ -320,6 +343,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_IME_ENDCOMPOSITION => push(Ev::Ime(Ime::End)),
             WM_CHAR => {
+                let km = mods();
                 let u = w.0 as u16;
                 if (0xD800..0xDC00).contains(&u) {
                     HIGH.set(u);
@@ -327,7 +351,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let pair = [HIGH.take(), u];
                     let s = if (0xDC00..0xE000).contains(&u) { &pair[..] } else { &pair[1..] };
                     if let Some(Ok(c)) = char::decode_utf16(s.iter().copied()).next() {
-                        push(Ev::Char(c));
+                        push(Ev::Char(c, km));
                     }
                 }
             }
@@ -696,6 +720,22 @@ pub fn keyboard(h: isize, on: bool) -> Result<bool> {
 }
 pub fn held(k: VIRTUAL_KEY) -> bool {
     unsafe { GetKeyState(k.0 as i32) < 0 }
+}
+pub fn mods() -> Mods {
+    Mods {
+        ctrl: held(VK_CONTROL) || held(VK_LCONTROL) || held(VK_RCONTROL),
+        shift: held(VK_SHIFT) || held(VK_LSHIFT) || held(VK_RSHIFT),
+        alt: held(VK_MENU) || held(VK_LMENU) || held(VK_RMENU),
+    }
+}
+unsafe fn ime_composing(h: HWND) -> bool {
+    let c = unsafe { ImmGetContext(h) };
+    if c.is_invalid() {
+        return false;
+    }
+    let bytes = unsafe { ImmGetCompositionStringW(c, GCS_COMPSTR, None, 0) };
+    let _ = unsafe { ImmReleaseContext(h, c) };
+    bytes > 0
 }
 unsafe fn ime_string(c: HIMC, kind: IME_COMPOSITION_STRING) -> Option<String> {
     unsafe {

@@ -3,7 +3,7 @@ use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::{Asks, Looks};
 use smooth_core::toast::{asks, click, face, lines, session, source, Click, Face};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
 use std::fs::File;
 use std::path::PathBuf;
@@ -217,14 +217,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         let mut last: Vec<Note> = vec![];
         // Since when it cannot be read, and when to ask Windows instead.
         let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
-        let mut seen: Option<HashSet<u32>> = None;
+        let mut seen: Option<HashMap<u32, (i64, String, String)>> = None;
         // The ones the user removed or cleared, kept out until Windows stops listing them.
         let mut gone: HashSet<u32> = HashSet::new();
         let (mut looks, mut before) = (Looks::default(), Instant::now());
         loop {
             // The change event only works for packaged apps, so see whether something was written. Now and then look
             // anyway: some run out.
-            match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
+            let wait = if late.is_some() {
+                Duration::from_millis(250)
+            } else if looks.quiet() {
+                IDLE.saturating_sub(before.elapsed())
+            } else {
+                TURN
+            };
+            match rx.recv_timeout(wait) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
@@ -295,10 +302,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             // Leave out the ones the user got rid of, so a closed panel stays cleared.
             now.retain(|n| !gone.contains(&n.id));
             now.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
-            let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
-            // What was there before we started is not news.
-            let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
-            seen = Some(ids);
+            let snap: HashMap<u32, (i64, String, String)> = now.iter().map(|n| (n.id, (n.at, n.title.clone(), n.body.clone()))).collect();
+            // What was there before we started is not news. Also catch in-place toast replacements with updated text/time.
+            let new = seen.as_ref().map_or(vec![], |s| {
+                now.iter().filter(|n| s.get(&n.id) != snap.get(&n.id)).map(|n| n.id).collect()
+            });
+            seen = Some(snap);
             // Even if there is nothing, now that it may be read.
             if std::mem::take(&mut denied) || now != last {
                 last = now.clone();

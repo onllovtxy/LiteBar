@@ -1040,7 +1040,7 @@ impl App {
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
             Tick::Banner => {
-                if self.banner.missed() {
+                if !self.notes_ready && self.banner.missed() {
                     wins::let_banner();
                 }
             }
@@ -3408,8 +3408,11 @@ impl App {
     /// What we show needs no banner of Windows. While we may not read it, there is only the banner.
     fn banners(&self) {
         let off = self.st.cfg.hides_banners() && !self.st.notes_denied && !self.run.hands_off;
-        if wins::NO_BANNERS.swap(off, Relaxed) && !off {
+        let was = wins::NO_BANNERS.swap(off, Relaxed);
+        if was && !off {
             wins::let_banner();
+        } else if !was && off {
+            wins::hide_banners();
         }
     }
     /// Do others see the screen? Asked when there is something to tell, so nobody has to watch for it.
@@ -3655,6 +3658,7 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             tray::Event::Balloon { hwnd, title, body, icon } => {
+                self.banner.told(Instant::now());
                 // Its icon may be one from before we started, which nobody told us about.
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                 if !self.st.cfg.alerts.muted.contains(&id) {

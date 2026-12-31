@@ -392,14 +392,17 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
             if let Some((d, v, _)) = &open {
                 match &next {
                     Cmd::Volume(x) => {
-                        let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
-                        let _ = v.SetMute(*x <= 0.001, std::ptr::null());
+                        let x = x.clamp(0.0, 1.0);
+                        let mute = x <= 0.005;
+                        let _ = v.SetMasterVolumeLevelScalar(if mute { 0.0 } else { x }, std::ptr::null());
+                        let _ = v.SetMute(mute, std::ptr::null());
                     }
                     Cmd::Step(n) => {
                         let now = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
-                        let x = ((now * 100.0).round() + *n as f32) / 100.0;
-                        let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
-                        let _ = v.SetMute(x <= 0.001, std::ptr::null());
+                        let x = ((now * 100.0).round() + *n as f32).clamp(0.0, 100.0) / 100.0;
+                        let mute = x <= 0.005;
+                        let _ = v.SetMasterVolumeLevelScalar(if mute { 0.0 } else { x }, std::ptr::null());
+                        let _ = v.SetMute(mute, std::ptr::null());
                     }
                     Cmd::Chime => {
                         if v.GetMute().is_ok_and(|m| !m.as_bool()) {
@@ -411,17 +414,19 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                         let _ = v.SetMute(!m, std::ptr::null());
                     }
                     Cmd::Session(exe, x) => {
+                        let x = x.clamp(0.0, 1.0);
+                        let mute = x <= 0.005;
                         for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
-                            let _ = s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null());
-                            let _ = s.SetMute(false, std::ptr::null());
+                            let _ = s.SetMasterVolume(if mute { 0.0 } else { x }, std::ptr::null());
+                            let _ = s.SetMute(mute, std::ptr::null());
                         }
                     }
                     Cmd::SessionStep(exe, n) => {
                         for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
-                            let x = ((s.GetMasterVolume().unwrap_or(1.0) * 100.0).round() + *n as f32) / 100.0;
-                            let x = x.clamp(0.0, 1.0);
-                            let _ = s.SetMasterVolume(x, std::ptr::null());
-                            let _ = s.SetMute(x <= 0.001, std::ptr::null());
+                            let x = ((s.GetMasterVolume().unwrap_or(1.0) * 100.0).round() + *n as f32).clamp(0.0, 100.0) / 100.0;
+                            let mute = x <= 0.005;
+                            let _ = s.SetMasterVolume(if mute { 0.0 } else { x }, std::ptr::null());
+                            let _ = s.SetMute(mute, std::ptr::null());
                             stepped = Some((exe.clone(), x));
                         }
                     }

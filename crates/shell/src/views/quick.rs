@@ -1,5 +1,5 @@
 //! Quick settings: what the status island grows into.
-use super::bar::{battery_color, battery_glyph, device_color, device_glyph, net_glyph, percent, volume_glyph};
+use super::bar::{battery_color, device_color, device_glyph, draw_battery, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Theme, Tile};
@@ -607,7 +607,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let mut foot = a.cut_top(34.0);
     ui.icon_button(foot.cut_right(34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     if let Some(b) = &st.battery {
-        ui.p.icon(battery_glyph(b), foot.cut_left(22.0), 16.5, battery_color(b, &c, c.text));
+        draw_battery(&ui.p, foot.cut_left(22.0), b, battery_color(b, &c, c.text));
         foot.cut_left(6.0);
         let left = b.minutes.filter(|_| super::charge::lowest(st).is_empty()).map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
         let text = smooth_core::i18n::percent(b.percent) + &left;

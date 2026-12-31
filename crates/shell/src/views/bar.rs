@@ -364,7 +364,7 @@ pub fn net_glyph(st: &State) -> char {
     }
 }
 pub fn volume_glyph(st: &State) -> char {
-    if st.sound.muted {
+    if st.sound.muted || (st.sound.volume * 100.0).round() as u32 == 0 {
         g::MUTE
     } else {
         loud(st.sound.volume)
@@ -378,6 +378,7 @@ pub fn loud(v: f32) -> char {
         _ => g::VOLUME[3],
     }
 }
+#[cfg(test)]
 pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     let i = (b.percent as usize + 5) / 10;
     if b.plugged {
@@ -386,6 +387,23 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
         g::SAVER[i.min(10)]
     } else {
         g::BATTERY[i.min(10)]
+    }
+}
+
+/// Draw the clean vector horizontal battery icon matching the custom rounded-rect SVG geometry.
+pub fn draw_battery(p: &smooth_compose::painter::Painter, r: Rect, b: &smooth_platform::power::Battery, col: Color) {
+    let w = r.w.min(21.0);
+    let u = w / 22.0;
+    let x = r.cx() - 11.0 * u;
+    let y = r.cy() - 6.0 * u;
+    // Outer rounded body (21u x 12u, outer radius 2u, stroke 1u -> centerline 20u x 11u, radius 1.5u).
+    p.stroke(rect(x + 0.5 * u, y + 0.5 * u, 20.0 * u, 11.0 * u), 1.5 * u, 1.05 * u, col);
+    // Right battery terminal nub (1u x 4u protruding from x + 21u, overlapping border wall for flush seam).
+    p.fill(rect(x + 20.4 * u, y + 4.0 * u, 1.6 * u, 4.0 * u), 0.75 * u, col);
+    // Inner charge fill bar (1u inset inside cavity on all four sides -> max 17u x 8u).
+    if b.percent > 0 {
+        let fill_w = (17.0 * u * (b.percent.min(100) as f32 / 100.0)).max(u);
+        p.fill(rect(x + 2.0 * u, y + 2.0 * u, fill_w, 8.0 * u), 0.0, col);
     }
 }
 
@@ -710,9 +728,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                             // Wi-Fi can stay on in airplane mode, and then nothing else would tell.
                             (Symbol::Network, _) if st.net.flight => f.icon(g::AIRPLANE, 15.0, c.text),
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
-                            (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
+                            (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted || st.sound.volume <= 0.005 { c.dim } else { c.text }),
                             (Symbol::Battery, Some(b)) => {
-                                f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
+                                let col = battery_color(b, &c, c.text);
+                                let bat = *b;
+                                f.add(if f.down { 18.0 } else { 21.0 }, move |ui, r| draw_battery(&ui.p, r, &bat, col));
                                 let low = b.percent <= Status::LOW && !b.plugged;
                                 let number = match st.cfg.status.battery_percent {
                                     Percentage::Always => true,
@@ -720,7 +740,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                                     Percentage::Never => false,
                                 };
                                 if number {
-                                    f.step(3.0);
+                                    f.step(4.0);
                                     f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), if f.down { 11.0 } else { 12.5 }, 400, c.dim);
                                 }
                             }

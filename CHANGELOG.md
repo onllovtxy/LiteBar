@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.7
+
+- 升级和风天气接口至 **Weather API v1**（`/weather/v1/current`、`/hourly?hours=168`、`/daily?days=7`、`localTime=true`），修复旧版 `/v7/weather/*` 返回 `403 Deprecated` 报错问题，完整支持 7 天逐小时与逐日预报。
+- 修复 Windows 11 系统通知横幅偶发未被拦截或 2.5 秒后弹回的问题：完善 `ShellExperienceHost`/`ShellHost` `SHOW`/`UNCLOAKED`/`HIDE`/`CLOAKED` 生命周期监听、为 `wpndatabase.db` 增加 `busy_timeout` 防止并发锁失败、支持原地替换通知检测，以及托盘气泡同步标记已接管。
+- 修复在设置、搜索等界面中使用鼠标侧键（如 AutoHotkey `Ctrl+V`/`Ctrl+C`、EcoPaste 等宏快捷键）粘贴无效的问题：在 `WndProc` 派发瞬间捕获修饰键状态，同时支持 `Shift+Insert`、`WM_PASTE` 与中文输入法未组词时的 `Ctrl` 快捷键恢复。
+- 将任务栏与快捷设置中的电池图标替换为全新的极简圆角矢量电池图标，按实际电量动态填充。
+- 修复快捷设置音量滑块拉到最左侧时未静音的问题：量化 0% 阈值并同步触发系统静音与静音图标（`×`）。
+
 ## 0.7.6
 
 - 天气新增 **高德 / 和风** 双数据源切换，可在 **设置 → 天气与账户** 自由选择。

@@ -431,8 +431,12 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         ui.p.text(sky_glyph(d.sky, true), r.cut_left(24.0), Ui::style(13.5, 400, c.text, smooth_compose::Align::Center));
         if d.rain >= 10.0 {
             ui.right(&chance(d.rain), r.cut_left(38.0), 10.5, 400, c.accent);
-        } else if let Some(desc) = &d.desc {
-            ui.text(desc, r.cut_left(44.0), 11.0, 400, c.dim);
+        } else if !has_hours {
+            if let Some(desc) = &d.desc {
+                ui.text(desc, r.cut_left(44.0), 11.0, 400, c.dim);
+            } else {
+                r.cut_left(44.0);
+            }
         } else {
             r.cut_left(38.0);
         }
