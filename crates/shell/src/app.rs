@@ -1130,7 +1130,11 @@ impl App {
             Tick::Towns => {
                 let q = self.st.draft(Field::Town).trim().to_string();
                 if q.chars().count() >= 2 {
-                    jobs::towns(&self.link, &q);
+                    jobs::towns(&self.link, &q, &self.st.cfg.weather.amap_key);
+                } else {
+                    self.st.towns.clear();
+                    self.st.town_error = None;
+                    self.dirty |= topic::VIEW;
                 }
             }
             Tick::Rescan => {
@@ -1158,7 +1162,7 @@ impl App {
             }
             Tick::Weather => {
                 if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t, self.st.cfg.weather.air);
+                    jobs::weather(&self.link, t, &self.st.cfg.weather.amap_key);
                     self.after(Tick::Weather, 30 * 60_000);
                 }
             }
@@ -1990,21 +1994,34 @@ impl App {
             Msg::Towns(turn, _) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
             Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
-            Msg::Weather(_, w) => match w {
-                Some(w) => {
+            Msg::Weather(_, res) => match res {
+                Ok(w) => {
                     st.weather = Some(w);
+                    st.weather_error = None;
                     self.dirty |= topic::WEATHER;
                 }
-                // Perhaps there is no network yet.
-                None => self.later(Tick::Weather, 60_000),
+                Err(e) => {
+                    st.weather = None;
+                    st.weather_error = Some(e);
+                    self.dirty |= topic::WEATHER;
+                    if !st.cfg.weather.amap_key.trim().is_empty() {
+                        self.later(Tick::Weather, 60_000);
+                    }
+                }
             },
-            Msg::Here(_, Some((lat, lon))) => {
-                let town = smooth_core::feeds::Town { name: tr("Where I am").into(), region: String::new(), lat, lon };
-                self.set(|c| c.weather.town = Some(town));
-            }
+            Msg::Here(_, Some(town)) => self.set(|c| c.weather.add_town(town)),
             Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Allow location access for desktop apps")),
-            Msg::Towns(_, v) => {
-                st.towns = v;
+            Msg::Towns(_, res) => {
+                match res {
+                    Ok(v) => {
+                        st.towns = v;
+                        st.town_error = None;
+                    }
+                    Err(e) => {
+                        st.towns.clear();
+                        st.town_error = Some(e);
+                    }
+                }
                 self.dirty |= topic::VIEW;
             }
             Msg::Events(_, v) => {
@@ -3148,7 +3165,12 @@ impl App {
                 }
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
-            What::Weather | What::Widget(Island::Weather) => self.st.forecast = 0,
+            What::Weather | What::Widget(Island::Weather) => {
+                self.st.forecast = 0;
+                if self.st.weather.is_none() && self.st.cfg.weather.town.is_some() && !self.st.cfg.weather.amap_key.trim().is_empty() {
+                    self.later(Tick::Weather, 0);
+                }
+            }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
@@ -3167,6 +3189,7 @@ impl App {
                     (Field::Engine, &c.search.own),
                     (Field::Github, &c.feeds.github),
                     (Field::BarColor, &c.bar.backing_color),
+                    (Field::AmapKey, &c.weather.amap_key),
                 ] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
@@ -3929,13 +3952,18 @@ impl App {
         if was.pill != now.pill {
             self.lyrics();
         }
-        if was.weather.town != now.weather.town {
+        if was.weather.town != now.weather.town || was.weather.amap_key != now.weather.amap_key {
             self.st.weather = None;
+            self.st.weather_error = None;
             self.st.towns.clear();
-            // What is still on its way is about the town before.
+            self.st.town_error = None;
+            // What is still on its way is about the town or key before.
             jobs::WEATHER.next();
             jobs::TOWNS.next();
             self.later(Tick::Weather, 0);
+            if !self.st.draft(Field::Town).trim().is_empty() && !now.weather.amap_key.trim().is_empty() {
+                self.later(Tick::Towns, 0);
+            }
         }
         if was.weather.air != now.weather.air {
             self.later(Tick::Weather, 0);

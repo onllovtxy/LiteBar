@@ -99,6 +99,8 @@ pub enum Menu {
     Screens,
     /// The ways to show the date.
     Date,
+    /// Saved cities to switch weather between.
+    Towns,
     /// The layouts of the keyboard to choose from.
     Keyboard,
     /// What the pill can show at rest.
@@ -182,6 +184,7 @@ pub enum Field {
     Timer,
     WifiPassword,
     Town,
+    AmapKey,
     Github,
     Calendar,
     /// Custom hex background colour for the full-width bar strip.
@@ -403,6 +406,7 @@ pub enum Act {
     Unlist(String),
     Copy(String),
     Town(Town),
+    RemoveTown(usize),
     /// The weather is to be that of where the computer is.
     Here,
     Set(Change),
@@ -756,9 +760,11 @@ pub struct State {
     pub tray_drag: Option<TrayDrag>,
 
     pub weather: Option<Weather>,
+    pub weather_error: Option<String>,
     /// The day whose hours the weather shows.
     pub forecast: usize,
     pub towns: Vec<Town>,
+    pub town_error: Option<String>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
@@ -966,8 +972,10 @@ impl State {
             tray: vec![],
             tray_drag: None,
             weather: None,
+            weather_error: None,
             forecast: 0,
             towns: vec![],
+            town_error: None,
             events: vec![],
             own: vec![],
             todos: vec![],

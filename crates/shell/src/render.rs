@@ -480,6 +480,36 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-power" => What::Menu(Menu::Power),
         "menu-bar" => What::Menu(Menu::Bar),
         "menu-date" => What::Menu(Menu::Date),
+        "menu-towns" => What::Menu(Menu::Towns),
+        "weather-amap" => {
+            st.cfg.weather.amap_key = "demo".into();
+            let luohu = Town { name: "罗湖区".into(), region: "深圳市 · 440303".into(), lat: 22.55, lon: 114.13, adcode: "440303".into() };
+            let nanshan = Town { name: "南山区".into(), region: "深圳市 · 440305".into(), lat: 22.53, lon: 113.93, adcode: "440305".into() };
+            let chaoyang = Town { name: "朝阳区".into(), region: "北京市 · 110105".into(), lat: 39.92, lon: 116.44, adcode: "110105".into() };
+            st.cfg.weather.towns = vec![luohu.clone(), nanshan, chaoyang];
+            st.cfg.weather.town = Some(luohu);
+            let day = st.day;
+            st.weather = Some(Weather {
+                at: (day, 9 * 60 + 45),
+                temp: 16.0,
+                feels: None,
+                wind: 0.0,
+                wind_text: Some("东南风 ≤3级".into()),
+                weather_text: Some("小雨".into()),
+                humidity: 85.0,
+                sky: Sky::Rain,
+                day: true,
+                air: None,
+                hours: vec![],
+                days: vec![
+                    Day { date: day, low: 13.0, high: 20.0, sky: Sky::Rain, rain: 0.0, uv: None, sun: None, desc: Some("小雨".into()) },
+                    Day { date: day.add(1), low: 11.0, high: 19.0, sky: Sky::Partly, rain: 0.0, uv: None, sun: None, desc: Some("多云".into()) },
+                    Day { date: day.add(2), low: 9.0, high: 18.0, sky: Sky::Clear, rain: 0.0, uv: None, sun: None, desc: Some("晴".into()) },
+                    Day { date: day.add(3), low: 10.0, high: 21.0, sky: Sky::Cloudy, rain: 0.0, uv: None, sun: None, desc: Some("阴".into()) },
+                ],
+            });
+            What::Weather
+        }
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-drive" => What::Menu(Menu::Drive),
         "menu-adapter" => What::Menu(Menu::Adapter),
@@ -933,7 +963,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Disk];
     cfg.bar.right = vec![Island::ShowDesktop];
-    cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
+    cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0, adcode: String::new() });
+    cfg.weather.towns = cfg.weather.town.clone().into_iter().collect();
+    cfg.weather.amap_key = "demo".into();
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     cfg.bar.always_show = vec!["Notes".into()];
@@ -1154,8 +1186,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
         temp: 17.0,
-        feels: 15.4,
+        feels: Some(15.4),
         wind: 14.0,
+        wind_text: None,
+        weather_text: None,
         humidity: 62.0,
         sky: Sky::Partly,
         day: true,
@@ -1171,7 +1205,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         days: (0..7)
             .map(|i| {
                 let sky = [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3];
-                Day { date: day.add(i), low: 6.0 + i as f32, high: 15.0 + (i % 3) as f32 * 2.0, sky, rain: [20.0, 85.0, 0.0][i as usize % 3], uv: Some(5.6), sun: Some((312, 1228)) }
+                Day { date: day.add(i), low: 6.0 + i as f32, high: 15.0 + (i % 3) as f32 * 2.0, sky, rain: [20.0, 85.0, 0.0][i as usize % 3], uv: Some(5.6), sun: Some((312, 1228)), desc: None }
             })
             .collect(),
     });

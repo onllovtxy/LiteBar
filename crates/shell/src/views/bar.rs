@@ -215,10 +215,10 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Weather => st.weather.as_ref().map_or_else(
             || st.cfg.weather.town.as_ref().map_or_else(String::new, |t| t.name.clone()),
-            |w| degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
+            |w| degrees(st, w.temp) + comma() + w.weather_text.as_deref().unwrap_or_else(|| super::widgets::sky_name(w.sky)),
         ),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
-            Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
+            Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + w.weather_text.as_deref().unwrap_or_else(|| super::widgets::sky_name(w.sky)),
             _ => resting(st),
         },
         _ => String::new(),
@@ -620,7 +620,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                     f.gap(6.0);
                     f.text(&degrees(st, w.temp), 13.5, 600, c.text);
                     f.gap(6.0);
-                    f.text(super::widgets::sky_name(w.sky), 12.0, 400, c.dim);
+                    f.text(w.weather_text.as_deref().unwrap_or_else(|| super::widgets::sky_name(w.sky)), 12.0, 400, c.dim);
                     f.gap(12.0);
                 }
                 None if f.down => f.add(H, |ui, r| ui.p.icon(g::SUN, r, 16.0, c.text)),
@@ -628,7 +628,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                     f.gap(12.0);
                     f.icon(g::SUN, 15.0, c.dim);
                     f.gap(6.0);
-                    f.text(if st.cfg.weather.town.is_some() { "…" } else { tr("Weather") }, 12.5, 400, c.dim);
+                    let loading = st.cfg.weather.town.is_some() && !st.cfg.weather.amap_key.trim().is_empty() && st.weather_error.is_none();
+                    f.text(if loading { "…" } else { tr("Weather") }, 12.5, 400, c.dim);
                     f.gap(12.0);
                 }
             }
@@ -807,8 +808,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
     // A ring is as far from the round end as from the edges.
     let (before, after) = match form {
         _ if f.down => (8.0, 9.0),
+        _ if i == Island::Network => (9.0, 10.0),
         Meters::Full => (10.0, 14.0),
-        Meters::Compact if i != Island::Network => (8.0, 11.0),
+        Meters::Compact => (8.0, 11.0),
         _ => (12.0, 12.0),
     };
     f.gap(before);
@@ -862,25 +864,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island, mini: bool) {
                 f.text(unit, 10.0, 400, c.dim);
             }
         }
-        // One above the other, and the one that comes in at the bottom.
-        Island::Network if form != Meters::Full => {
-            let lines = [('↑', st.stats.up, -14.5), ('↓', st.stats.down, 0.5)].map(|(way, v, y)| (way.to_string(), speed(&st.cfg.bar, v), y));
-            let w = lines.iter().map(|l| f.wide(&l.1, 11.5, 400)).fold(f.wide(&wide_speed(&st.cfg.bar), 11.5, 400), f32::max).ceil() + 1.0;
-            f.add(13.0 + w, |ui, r| {
+        // Compact two-line speeds: upload above, download below.
+        Island::Network => {
+            let lines = [('↑', st.stats.up, -14.0), ('↓', st.stats.down, 0.5)].map(|(way, v, y)| (way.to_string(), speed(&st.cfg.bar, v), y));
+            let w = lines.iter().map(|l| f.wide(&l.1, 11.0, 400)).fold(f.wide(&wide_speed(&st.cfg.bar), 11.0, 400), f32::max).ceil() + 1.0;
+            f.add(11.0 + w, |ui, r| {
                 for (way, v, y) in &lines {
-                    let l = rect(r.x, r.cy() + y, r.w, 14.0);
-                    ui.text(way, l, 11.5, 600, c.accent);
-                    ui.text(v, rect(l.x + 13.0, l.y, w, l.h), 11.5, 400, c.text);
+                    let l = rect(r.x, r.cy() + y, r.w, 13.5);
+                    ui.text(way, l, 11.0, 600, c.accent);
+                    ui.text(v, rect(l.x + 11.0, l.y, w, l.h), 11.0, 400, c.text);
                 }
             });
-        }
-        Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), 13.0, 600, c.accent);
-                f.gap(4.0);
-                f.sized(&speed(&st.cfg.bar, v), &wide_speed(&st.cfg.bar), 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
-            }
         }
         // The week is a line below the number.
         Island::Github if f.down => {
@@ -1814,7 +1808,7 @@ mod tests {
                     size(&st, &sh, ctx, i).0
                 };
                 let [full, compact, number] = [Meters::Full, Meters::Compact, Meters::Number].map(&mut width);
-                assert!(compact < full || *shows == GpuShows::Temperature && i == Island::Gpu, "{i:?} {compact} {full}");
+                assert!(compact < full || i == Island::Network || *shows == GpuShows::Temperature && i == Island::Gpu, "{i:?} {compact} {full}");
                 assert!(number < compact || i == Island::Network, "{i:?} {number} {compact}");
             }
         }
@@ -1917,7 +1911,7 @@ mod tests {
     #[test]
     fn toast_card_has_no_close_button() {
         use super::*;
-        let mut easel = crate::ui::tests::Easel::new();
+        let easel = crate::ui::tests::Easel::new();
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let mut st = State::new(Default::default(), plain());
         let note = smooth_platform::notify::Note {
@@ -1944,5 +1938,15 @@ mod tests {
         let note_out = easel.draw(&st, ctx, note_sz, super::super::note::draw);
         assert!(note_out.spots.iter().any(|s| matches!(s.act, Act::NoteOpen(42))));
         assert!(note_out.spots.iter().all(|s| !matches!(s.act, Act::NoteDismiss(_))));
+    }
+
+    #[test]
+    fn network_island_stays_compact() {
+        use super::*;
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let st = State::new(Default::default(), plain());
+        let (w, h) = size(&st, &sh, ctx, Island::Network);
+        assert!(w <= 96.0 && h == H, "network island should stay compact: {w}x{h}");
     }
 }

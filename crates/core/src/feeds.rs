@@ -10,6 +10,8 @@ pub struct Town {
     pub region: String,
     pub lat: f64,
     pub lon: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub adcode: String,
 }
 
 /// What to ask for a town, until there is an answer: as it was typed, and then with the comma that has to stand before
@@ -34,7 +36,7 @@ pub fn towns(json: &str, typed: &str) -> Vec<Town> {
         .flatten()
         .filter_map(|t| {
             let region = [s(t, "admin1"), s(t, "country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-            let town = Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? };
+            let town = Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()?, adcode: String::new() };
             let kind = s(t, "feature_code");
             let place = kind.is_empty() || kind.starts_with("PPL");
             Some(((!place, plain(&town.name) != name, std::cmp::Reverse(t["population"].as_u64().unwrap_or(0))), town))
@@ -67,6 +69,221 @@ pub fn sky(code: i64) -> Sky {
     }
 }
 
+/// Map Chinese Amap weather description strings to a `Sky` icon category.
+pub fn amap_sky(desc: &str) -> Sky {
+    if desc.contains('雷') || desc.contains('雹') || desc.contains("龙卷") {
+        Sky::Storm
+    } else if desc.contains('雪') || desc.contains("冻雨") {
+        Sky::Snow
+    } else if desc.contains('雨') {
+        Sky::Rain
+    } else if desc.contains('雾') || desc.contains('霾') || desc.contains('沙') || desc.contains('尘') {
+        Sky::Fog
+    } else if desc.contains('晴') && (desc.contains("多云") || desc.contains('阴') || desc.contains('间')) || desc.contains("少云") {
+        Sky::Partly
+    } else if desc.contains('晴') {
+        Sky::Clear
+    } else {
+        Sky::Cloudy
+    }
+}
+
+fn amap_str<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or("").trim()
+}
+
+fn amap_num(v: &Value, keys: &[&str]) -> Option<f32> {
+    keys.iter().find_map(|k| match v.get(*k) {
+        Some(Value::String(s)) => s.trim().parse::<f32>().ok(),
+        Some(Value::Number(n)) => n.as_f64().map(|x| x as f32),
+        _ => None,
+    })
+}
+
+fn amap_center(s: &str) -> (f64, f64) {
+    let Some((lon, lat)) = s.split_once(',') else { return (0.0, 0.0) };
+    (lat.trim().parse().unwrap_or(0.0), lon.trim().parse().unwrap_or(0.0))
+}
+
+fn amap_moment(s: &str) -> Option<(Date, i64)> {
+    let (day, time) = s.trim().split_once([' ', 'T'])?;
+    let mut parts = time.split(':');
+    let h: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    ((0..24).contains(&h) && (0..60).contains(&m)).then_some((Date::parse(day)?, h * 60 + m))
+}
+
+fn amap_error(v: &Value) -> String {
+    let info = amap_str(v, "info");
+    if info.is_empty() {
+        "Amap API error".into()
+    } else {
+        info.into()
+    }
+}
+
+/// Parse Amap `v3/config/district` JSON into selectable cities/districts.
+pub fn amap_towns(json: &str) -> Result<Vec<Town>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| "Invalid response".to_string())?;
+    if amap_str(&v, "status") != "1" {
+        return Err(amap_error(&v));
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |node: &Value, parent: &str| {
+        let level = amap_str(node, "level");
+        if matches!(level, "country" | "street") {
+            return;
+        }
+        let name = amap_str(node, "name");
+        let adcode = amap_str(node, "adcode");
+        if name.is_empty() || adcode.is_empty() || !seen.insert(adcode.to_string()) {
+            return;
+        }
+        let (lat, lon) = amap_center(amap_str(node, "center"));
+        let region = if parent.is_empty() { adcode.to_string() } else { format!("{parent} · {adcode}") };
+        out.push(Town { name: name.into(), region, lat, lon, adcode: adcode.into() });
+    };
+    fn walk(list: &[Value], parent: &str, push: &mut impl FnMut(&Value, &str)) {
+        for node in list {
+            let level = amap_str(node, "level");
+            let name = amap_str(node, "name");
+            let children = node["districts"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            // Include cities, districts, and provinces without breaking municipalities.
+            if matches!(level, "city" | "district") || (level == "province" && children.is_empty()) {
+                push(node, parent);
+            } else if level == "province" && !name.is_empty() {
+                push(node, parent);
+            }
+            let next_parent = if matches!(level, "province" | "city") { name } else { parent };
+            if !children.is_empty() {
+                walk(children, next_parent, push);
+            }
+        }
+    }
+    if let Some(list) = v["districts"].as_array() {
+        walk(list, "", &mut push);
+    }
+    Ok(out)
+}
+
+/// Parse Amap `v3/geocode/regeo` JSON into a `Town` with `adcode`.
+pub fn amap_regeo(json: &str, lat: f64, lon: f64) -> Result<Option<Town>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| "Invalid response".to_string())?;
+    if amap_str(&v, "status") != "1" {
+        return Err(amap_error(&v));
+    }
+    let ac = &v["regeocode"]["addressComponent"];
+    let adcode = amap_str(ac, "adcode");
+    if adcode.is_empty() {
+        return Ok(None);
+    }
+    let province = amap_str(ac, "province");
+    let city = amap_str(ac, "city");
+    let district = amap_str(ac, "district");
+    let name = if !district.is_empty() {
+        district
+    } else if !city.is_empty() {
+        city
+    } else if !province.is_empty() {
+        province
+    } else {
+        adcode
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for p in [province, city] {
+        if !p.is_empty() && p != name && !parts.contains(&p) {
+            parts.push(p);
+        }
+    }
+    parts.push(adcode);
+    Ok(Some(Town { name: name.into(), region: parts.join(" · "), lat, lon, adcode: adcode.into() }))
+}
+
+fn amap_wind(dir: &str, power: &str) -> Option<String> {
+    let dir = dir.trim();
+    let power = power.trim();
+    let level = if power.is_empty() {
+        String::new()
+    } else if power.ends_with('级') {
+        power.to_string()
+    } else {
+        format!("{power}级")
+    };
+    let heading = if dir.is_empty() || dir == "无风向" {
+        String::new()
+    } else if dir.ends_with('风') {
+        dir.to_string()
+    } else {
+        format!("{dir}风")
+    };
+    match (heading.is_empty(), level.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(level),
+        (false, true) => Some(heading),
+        (false, false) => Some(format!("{heading} {level}")),
+    }
+}
+
+/// Parse Amap `v3/weather/weatherInfo` (`extensions=base`, plus optional `extensions=all`).
+pub fn amap_weather(base_json: &str, forecast_json: Option<&str>) -> Result<Weather, String> {
+    let base: Value = serde_json::from_str(base_json).map_err(|_| "Invalid response".to_string())?;
+    if amap_str(&base, "status") != "1" {
+        return Err(amap_error(&base));
+    }
+    let live = base["lives"].as_array().and_then(|a| a.first()).ok_or_else(|| "No weather data".to_string())?;
+    let temp = amap_num(live, &["temperature_float", "temperature"]).ok_or_else(|| "Missing temperature".to_string())?;
+    let humidity = amap_num(live, &["humidity_float", "humidity"]).unwrap_or(0.0);
+    let desc = amap_str(live, "weather");
+    let at = amap_moment(amap_str(live, "reporttime")).unwrap_or((Date::new(2026, 1, 1), 12 * 60));
+    let day = (6 * 60..18 * 60).contains(&at.1);
+    let wind_text = amap_wind(amap_str(live, "winddirection"), amap_str(live, "windpower"));
+
+    let mut days = Vec::new();
+    if let Some(fj) = forecast_json {
+        if let Ok(fv) = serde_json::from_str::<Value>(fj) {
+            if amap_str(&fv, "status") == "1" {
+                if let Some(casts) = fv["forecasts"].as_array().and_then(|a| a.first()).and_then(|f| f["casts"].as_array()) {
+                    for c in casts {
+                        let Some(date) = Date::parse(amap_str(c, "date")) else { continue };
+                        let Some(t_day) = amap_num(c, &["daytemp_float", "daytemp"]) else { continue };
+                        let Some(t_night) = amap_num(c, &["nighttemp_float", "nighttemp"]) else { continue };
+                        let (low, high) = if t_night <= t_day { (t_night, t_day) } else { (t_day, t_night) };
+                        let dw = amap_str(c, "dayweather");
+                        let nw = amap_str(c, "nightweather");
+                        let label = if !dw.is_empty() { dw } else { nw };
+                        days.push(Day {
+                            date,
+                            low,
+                            high,
+                            sky: amap_sky(label),
+                            rain: 0.0,
+                            uv: None,
+                            sun: None,
+                            desc: (!label.is_empty()).then(|| label.to_string()),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(Weather {
+        at,
+        temp,
+        feels: None,
+        wind: 0.0,
+        wind_text,
+        weather_text: (!desc.is_empty()).then(|| desc.to_string()),
+        humidity,
+        sky: amap_sky(desc),
+        day,
+        air: None,
+        hours: Vec::new(),
+        days,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hour {
     pub date: Date,
@@ -87,6 +304,8 @@ pub struct Day {
     pub uv: Option<f32>,
     /// Sunrise and sunset, in minutes. Near the poles there may be none.
     pub sun: Option<(i64, i64)>,
+    /// Short weather description (used by Amap forecasts).
+    pub desc: Option<String>,
 }
 /// All times are those of the town.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,8 +313,12 @@ pub struct Weather {
     /// When this was so.
     pub at: (Date, i64),
     pub temp: f32,
-    pub feels: f32,
+    pub feels: Option<f32>,
     pub wind: f32,
+    /// Human-readable wind string (used by Amap, e.g. `"东南风 ≤3级"`).
+    pub wind_text: Option<String>,
+    /// Live weather description text (used by Amap, e.g. `"小雨"`).
+    pub weather_text: Option<String>,
     pub humidity: f32,
     pub sky: Sky,
     pub day: bool,
@@ -157,13 +380,16 @@ pub fn weather(json: &str) -> Option<Weather> {
             rain: f(&d["precipitation_probability_max"][i]),
             uv: d["uv_index_max"][i].as_f64().map(|x| x as f32),
             sun: sun("sunrise").zip(sun("sunset")).filter(|(rise, set)| rise < set),
+            desc: None,
         })
     };
     Some(Weather {
         at: moment(&c["time"])?,
         temp: c["temperature_2m"].as_f64()? as f32,
-        feels: c["apparent_temperature"].as_f64()? as f32,
+        feels: Some(c["apparent_temperature"].as_f64()? as f32),
         wind: c["wind_speed_10m"].as_f64()? as f32,
+        wind_text: None,
+        weather_text: None,
         humidity: c["relative_humidity_2m"].as_f64()? as f32,
         sky: sky(c["weather_code"].as_i64()?),
         day: c["is_day"].as_i64() != Some(0),
@@ -422,5 +648,37 @@ mod tests {
     #[test]
     fn reads_steam() {
         assert_eq!(vdf("\"AppState\"\n{\n\t\"appid\"\t\t\"322170\"\n\t\"name\"\t\t\"Geometry Dash\"\n}", "name"), ["Geometry Dash"]);
+    }
+    #[test]
+    fn parses_amap_weather_and_districts() {
+        assert_eq!(amap_sky("晴"), Sky::Clear);
+        assert_eq!(amap_sky("晴间多云"), Sky::Partly);
+        assert_eq!(amap_sky("多云"), Sky::Cloudy);
+        assert_eq!(amap_sky("小雨"), Sky::Rain);
+        assert_eq!(amap_sky("雷阵雨"), Sky::Storm);
+        assert_eq!(amap_sky("大雪"), Sky::Snow);
+        assert_eq!(amap_sky("雾霾"), Sky::Fog);
+
+        let dist = r#"{"status":"1","info":"OK","districts":[{"adcode":"440300","name":"深圳市","center":"114.085947,22.547","level":"city","districts":[{"adcode":"440303","name":"罗湖区","center":"114.131663,22.548363","level":"district","districts":[]}]}]}"#;
+        let found = amap_towns(dist).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].name.as_str(), found[0].adcode.as_str()), ("深圳市", "440300"));
+        assert_eq!((found[1].name.as_str(), found[1].adcode.as_str(), found[1].region.as_str()), ("罗湖区", "440303", "深圳市 · 440303"));
+        assert!(amap_towns(r#"{"status":"0","info":"INVALID_USER_KEY"}"#).is_err());
+
+        let regeo = r#"{"status":"1","info":"OK","regeocode":{"addressComponent":{"province":"北京市","city":[],"district":"朝阳区","adcode":"110105"}}}"#;
+        let here = amap_regeo(regeo, 39.9, 116.4).unwrap().unwrap();
+        assert_eq!((here.name.as_str(), here.adcode.as_str(), here.region.as_str()), ("朝阳区", "110105", "北京市 · 110105"));
+
+        let base = r#"{"status":"1","info":"OK","lives":[{"province":"广东","city":"罗湖区","adcode":"440303","weather":"小雨","temperature":"16","winddirection":"东南","windpower":"≤3","humidity":"85","reporttime":"2026-12-31 09:30:00"}]}"#;
+        let all = r#"{"status":"1","info":"OK","forecasts":[{"city":"罗湖区","adcode":"440303","casts":[{"date":"2026-12-31","dayweather":"小雨","nightweather":"多云","daytemp":"20","nighttemp":"13"},{"date":"2027-01-01","dayweather":"晴","nightweather":"晴","daytemp":"22","nighttemp":"11"}]}]}"#;
+        let w = amap_weather(base, Some(all)).unwrap();
+        assert_eq!((w.temp, w.humidity, w.sky, w.day), (16.0, 85.0, Sky::Rain, true));
+        assert_eq!(w.wind_text.as_deref(), Some("东南风 ≤3级"));
+        assert_eq!(w.weather_text.as_deref(), Some("小雨"));
+        assert_eq!(w.days.len(), 2);
+        assert_eq!((w.days[0].low, w.days[0].high, w.days[0].desc.as_deref()), (13.0, 20.0, Some("小雨")));
+        assert_eq!((w.days[1].sky, w.days[1].low, w.days[1].high), (Sky::Clear, 11.0, 22.0));
+        assert!(amap_weather(r#"{"status":"0","info":"INVALID_USER_KEY"}"#, None).is_err());
     }
 }

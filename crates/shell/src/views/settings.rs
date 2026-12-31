@@ -347,6 +347,24 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    fn town_row(&mut self, title: &str, sub: &str, active: bool, select: Act, remove: Act) {
+        let rem_label = tr("Remove");
+        let rem_w = self.ui.p.measure(rem_label, 13.0, 600) + 28.0;
+        let tag_label = if active { tr("Current") } else { tr("Choose") };
+        let tag_w = self.ui.p.measure(tag_label, 13.0, 600) + 28.0;
+        let total = rem_w + 8.0 + tag_w;
+        let Some(q) = self.row(title, sub, total) else { return };
+        let rem_r = rect(q.right() - rem_w, q.cy() - 16.0, rem_w, 32.0);
+        let tag_r = rect(rem_r.x - 8.0 - tag_w, q.cy() - 16.0, tag_w, 32.0);
+        if active {
+            let c = self.ui.c;
+            self.ui.p.fill(tag_r, 16.0, c.accent.alpha(0.14));
+            self.ui.center(tag_label, tag_r, 12.5, 600, c.accent);
+        } else {
+            self.ui.button(tag_r, None, tag_label, Kind::Normal, select).detail = title.into();
+        }
+        self.ui.button(rem_r, None, rem_label, Kind::Normal, remove).detail = title.into();
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -960,9 +978,13 @@ fn islands(l: &mut List) {
             }
         }
         if i == Island::Weather && now.is_some() {
-            match &cfg.weather.town {
-                Some(t) => l.button(&t.name, &t.region, tr("Settings"), Act::Open(What::Settings(Page::Feeds))),
-                None => l.button(tr("Where I am"), tr("Weather comes from Open-Meteo once you choose one"), tr("Choose"), Act::Here),
+            if cfg.weather.amap_key.trim().is_empty() {
+                l.button(tr("Amap API key"), tr("Enter an Amap API key in settings first"), tr("Settings"), Act::Open(What::Settings(Page::Feeds)));
+            } else {
+                match &cfg.weather.town {
+                    Some(t) => l.button(&t.name, &t.region, tr("Settings"), Act::Open(What::Settings(Page::Feeds))),
+                    None => l.button(tr("Add a city"), tr("Search cities to switch between in the weather popup"), tr("Settings"), Act::Open(What::Settings(Page::Feeds))),
+                }
             }
         }
         if i == Island::Disk && now.is_some() {
@@ -1038,11 +1060,16 @@ fn islands(l: &mut List) {
     symbol(l, tr("Clock"), Symbol::Clock);
     if clock {
         l.toggle(tr("Show seconds"), "", cfg.status.seconds, |c| c.status.seconds ^= true);
+        l.toggle(tr("Time only"), tr("Hide the date on the bar"), cfg.status.date == DateShows::Off, |c| {
+            c.status.date = if c.status.date == DateShows::Off { DateShows::Day } else { DateShows::Off };
+        });
     }
-    let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), 13.0, 600)).fold(0.0, f32::max);
-    l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
-    if clock && cfg.status.date != DateShows::Off {
-        l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
+    if !clock || cfg.status.date != DateShows::Off {
+        let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), 13.0, 600)).fold(0.0, f32::max);
+        l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
+        if clock && cfg.status.date != DateShows::Off {
+            l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
+        }
     }
     l.pick(tr("A click on the clock opens"), "", picks!(cfg.status.calendar, status.calendar; tr("Home") => false, tr("Calendar") => true));
     if cfg.weather.town.is_some() {
@@ -1382,22 +1409,30 @@ fn feeds(l: &mut List) {
         .collect();
     let sub = l.room(Island::Weather);
     l.pick(tr("On the bar"), sub, &places);
-    match &cfg.weather.town {
-        Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
-        None => {
-            l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
-            for t in st.towns.iter().take(6) {
-                l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
-            }
-            if st.towns.is_empty() {
-                l.button(tr("Where I am"), tr("Asks Windows once, to about a kilometre"), tr("Choose"), Act::Here);
-            }
-        }
+    l.field(tr("Amap API key"), tr("Web Service key from Amap Open Platform"), Field::AmapKey, tr("Enter Amap API key"));
+    let saved = cfg.weather.all_towns();
+    for (idx, t) in saved.iter().enumerate() {
+        let active = cfg.weather.town.as_ref().is_some_and(|cur| smooth_core::config::WeatherCfg::same_town(cur, t));
+        l.town_row(&t.name, &t.region, active, Act::Town(t.clone()), Act::RemoveTown(idx));
+    }
+    let has_key = !cfg.weather.amap_key.trim().is_empty();
+    let search_sub = if !has_key {
+        l.warn = true;
+        tr("Enter an Amap API key in settings first")
+    } else if let Some(err) = &st.town_error {
+        l.warn = true;
+        err.as_str()
+    } else {
+        tr("Search cities to switch between in the weather popup")
+    };
+    l.field(tr("Add a city"), search_sub, Field::Town, tr("Search for a town"));
+    for t in st.towns.iter().take(6) {
+        l.button(&t.name, &t.region, tr("Add"), Act::Town(t.clone()));
+    }
+    if has_key && st.towns.is_empty() {
+        l.button(tr("Where I am"), tr("Asks Windows once, to about a kilometre"), tr("Add"), Act::Here);
     }
     l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
-    if cfg.weather.town.is_some() {
-        l.toggle(tr("Air quality"), tr("With °C by the European index, with °F by the American one"), cfg.weather.air, |c| c.weather.air ^= true);
-    }
     l.section(tr("Calendars"));
     for (i, u) in cfg.feeds.calendars.iter().enumerate() {
         l.button(
@@ -1549,6 +1584,8 @@ mod tests {
             "bar.collapsed",
             "alerts.no_flash",
             "weather.town",
+            "weather.towns",
+            "weather.amap_key",
             "feeds.github",
             "feeds.calendars",
         ];

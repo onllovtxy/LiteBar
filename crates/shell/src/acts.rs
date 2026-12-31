@@ -59,6 +59,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Set(_)
             | Act::Hush(..)
             | Act::Only(_)
+            | Act::Town(_)
             | Act::RestartExplorer
             | Act::Keyboard(_)
     )
@@ -729,10 +730,13 @@ impl App {
             }
             Act::Town(t) => {
                 self.st.drafts.insert(Field::Town, TextBox::default());
+                self.st.towns.clear();
+                self.st.town_error = None;
                 self.set_field(None);
-                self.set(|c| c.weather.town = Some(t));
+                self.set(|c| c.weather.add_town(t));
             }
-            Act::Here => jobs::here(&self.link),
+            Act::RemoveTown(i) => self.set(|c| c.weather.remove_town(i)),
+            Act::Here => jobs::here(&self.link, &self.st.cfg.weather.amap_key),
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
@@ -1107,9 +1111,16 @@ impl App {
             Field::Town => {
                 if let Some(t) = self.st.towns.first().cloned() {
                     clear(self);
+                    self.st.towns.clear();
+                    self.st.town_error = None;
                     self.set_field(None);
-                    self.set(|c| c.weather.town = Some(t));
+                    self.set(|c| c.weather.add_town(t));
                 }
+            }
+            Field::AmapKey => {
+                let key = text.trim().to_string();
+                self.set(|c| c.weather.amap_key = key);
+                self.set_field(None);
             }
             Field::Calendar => {
                 let from = text.trim().trim_matches('"').to_string();
@@ -1168,6 +1179,7 @@ impl App {
                 let name = feeds::github_user(&t).to_string();
                 self.set(|c| c.feeds.github = name)
             }
+            Field::AmapKey => self.set(|c| c.weather.amap_key = t),
             Field::BarColor => {
                 if t.is_empty() {
                     self.set(|c| c.bar.backing_color.clear());

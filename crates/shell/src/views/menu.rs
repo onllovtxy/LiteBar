@@ -260,6 +260,25 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             };
             DateShows::ALL.iter().map(|d| line(*d)).collect()
         }
+        Menu::Towns => {
+            let active = st.cfg.weather.town.as_ref();
+            let mut v: Vec<_> = st
+                .cfg
+                .weather
+                .all_towns()
+                .into_iter()
+                .map(|t| {
+                    let on = active.is_some_and(|a| smooth_core::config::WeatherCfg::same_town(a, &t));
+                    let name = t.name.clone();
+                    i(if on { g::CHECK } else { NONE }, &name, Act::Town(t))
+                })
+                .collect();
+            if !v.is_empty() {
+                v.push(None);
+            }
+            v.push(i(g::SETTINGS, tr("Manage cities"), Act::Open(What::Settings(Page::Feeds))));
+            v
+        }
         Menu::Keyboard => {
             let now = &st.keyboard;
             let mut v: Vec<_> = if st.input.choices.is_empty() {

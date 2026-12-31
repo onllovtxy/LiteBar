@@ -108,10 +108,10 @@ pub enum Msg {
     /// The last files of the app whose menu was opened.
     Documents(u64, Vec<String>),
     Files(String, Vec<os::files::Hit>),
-    Weather(u64, Option<Weather>),
-    Towns(u64, Vec<Town>),
-    /// Latitude and longitude of this computer, if Windows tells.
-    Here(u64, Option<(f64, f64)>),
+    Weather(u64, Result<Weather, String>),
+    Towns(u64, Result<Vec<Town>, String>),
+    /// Resolved city (or raw location) of this computer, if Windows tells.
+    Here(u64, Option<Town>),
     Events(u64, Vec<Event>),
     Github(u64, Vec<(Date, u8, u32)>),
     Release(crate::update::Answer),
@@ -450,19 +450,55 @@ pub fn files(link: &Link, query: String, everything: bool) {
     });
 }
 
-pub fn weather(link: &Link, t: &Town, air: bool) {
-    let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7",
-        t.lat, t.lon
-    );
-    let air = air.then(|| format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.3}&longitude={:.3}&current=european_aqi,us_aqi", t.lat, t.lon));
+pub fn weather(link: &Link, t: &Town, amap_key: &str) {
+    let key = amap_key.trim().to_string();
+    let town = t.clone();
     let (link, turn) = (link.clone(), WEATHER.next());
     thread("weather", move || {
-        let mut w = os::web::get(&url).ok().and_then(|j| feeds::weather(&j));
-        if let (Some(w), Some(air)) = (&mut w, air) {
-            w.air = os::web::get(&air).ok().and_then(|j| feeds::air(&j));
+        if key.is_empty() {
+            link.send(Msg::Weather(turn, Err(smooth_core::i18n::tr("Enter an Amap API key in settings first").into())));
+            return;
         }
-        link.send(Msg::Weather(turn, w))
+        let ek = smooth_core::search::encode(&key);
+        let adcode = if !town.adcode.is_empty() {
+            Ok(town.adcode.clone())
+        } else {
+            let mut found = None;
+            let mut err = None;
+            if !town.name.is_empty() && town.name != smooth_core::i18n::tr("Where I am") {
+                let url = format!("https://restapi.amap.com/v3/config/district?key={ek}&keywords={}&subdistrict=0&extensions=base&output=json", smooth_core::search::encode(&town.name));
+                match os::web::get(&url).ok().map(|j| feeds::amap_towns(&j)) {
+                    Some(Ok(list)) => found = list.into_iter().next().map(|x| x.adcode),
+                    Some(Err(e)) => err = Some(e),
+                    None => {}
+                }
+            }
+            if found.is_none() && (town.lat != 0.0 || town.lon != 0.0) {
+                let url = format!("https://restapi.amap.com/v3/geocode/regeo?key={ek}&location={:.6},{:.6}&extensions=base&output=json", town.lon, town.lat);
+                match os::web::get(&url).ok().map(|j| feeds::amap_regeo(&j, town.lat, town.lon)) {
+                    Some(Ok(Some(x))) => found = Some(x.adcode),
+                    Some(Err(e)) if err.is_none() => err = Some(e),
+                    _ => {}
+                }
+            }
+            found.ok_or_else(|| err.unwrap_or_else(|| "City not found".into()))
+        };
+        let res = match adcode {
+            Err(e) => Err(e),
+            Ok(code) => {
+                let ec = smooth_core::search::encode(&code);
+                let base_url = format!("https://restapi.amap.com/v3/weather/weatherInfo?key={ek}&city={ec}&extensions=base&output=json");
+                let all_url = format!("https://restapi.amap.com/v3/weather/weatherInfo?key={ek}&city={ec}&extensions=all&output=json");
+                match os::web::get(&base_url) {
+                    Ok(base_json) => {
+                        let forecast_json = os::web::get(&all_url).ok();
+                        feeds::amap_weather(&base_json, forecast_json.as_deref())
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            }
+        };
+        link.send(Msg::Weather(turn, res))
     });
 }
 pub fn songs(link: &Link, key: String, url: String) {
@@ -476,21 +512,49 @@ pub fn songs(link: &Link, key: String, url: String) {
         link.send(Msg::Songs(key, found))
     });
 }
-pub fn towns(link: &Link, name: &str) {
-    // It knows `zh`, but not `zh-tw`.
-    let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
-    let (link, turn, names) = (link.clone(), TOWNS.next(), feeds::town_names(name));
+pub fn towns(link: &Link, name: &str, amap_key: &str) {
+    let key = amap_key.trim().to_string();
+    let q = name.trim().to_string();
+    let (link, turn) = (link.clone(), TOWNS.next());
     thread("towns", move || {
-        let ask = |name: &String| {
-            let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=50&language={lang}&name={}", smooth_core::search::encode(name));
-            Some(feeds::towns(&os::web::get(&url).ok()?, name)).filter(|t| !t.is_empty())
+        if key.is_empty() || q.is_empty() {
+            link.send(Msg::Towns(turn, Ok(vec![])));
+            return;
+        }
+        let url = format!(
+            "https://restapi.amap.com/v3/config/district?key={}&keywords={}&subdistrict=1&extensions=base&output=json",
+            smooth_core::search::encode(&key),
+            smooth_core::search::encode(&q)
+        );
+        let res = match os::web::get(&url) {
+            Ok(j) => feeds::amap_towns(&j),
+            Err(e) => Err(e.to_string()),
         };
-        link.send(Msg::Towns(turn, names.iter().find_map(ask).unwrap_or_default()));
+        link.send(Msg::Towns(turn, res));
     });
 }
-pub fn here(link: &Link) {
+pub fn here(link: &Link, amap_key: &str) {
+    let key = amap_key.trim().to_string();
     let (link, turn) = (link.clone(), TOWNS.next());
-    thread("here", move || link.send(Msg::Here(turn, os::place::here().ok())));
+    thread("here", move || {
+        let town = os::place::here().ok().map(|(lat, lon)| {
+            if !key.is_empty() {
+                let url = format!(
+                    "https://restapi.amap.com/v3/geocode/regeo?key={}&location={:.6},{:.6}&extensions=base&output=json",
+                    smooth_core::search::encode(&key),
+                    lon,
+                    lat
+                );
+                if let Ok(j) = os::web::get(&url) {
+                    if let Ok(Some(t)) = feeds::amap_regeo(&j, lat, lon) {
+                        return t;
+                    }
+                }
+            }
+            Town { name: smooth_core::i18n::tr("Where I am").into(), region: String::new(), lat, lon, adcode: String::new() }
+        });
+        link.send(Msg::Here(turn, town));
+    });
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {

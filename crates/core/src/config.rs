@@ -979,9 +979,58 @@ pub struct Home {
 #[serde(default)]
 pub struct WeatherCfg {
     pub town: Option<Town>,
+    /// Saved selectable cities for quick switching in the weather popup.
+    pub towns: Vec<Town>,
+    /// Amap (高德) Web Service API key.
+    pub amap_key: String,
     pub units: Units,
     /// How clean the air is, too.
     pub air: bool,
+}
+impl WeatherCfg {
+    pub fn same_town(a: &Town, b: &Town) -> bool {
+        if !a.adcode.is_empty() && !b.adcode.is_empty() {
+            a.adcode == b.adcode
+        } else {
+            a.name == b.name && a.region == b.region
+        }
+    }
+    /// Every saved city, including a legacy single `town` if not yet in `towns`.
+    pub fn all_towns(&self) -> Vec<Town> {
+        let mut all = self.towns.clone();
+        if let Some(t) = &self.town {
+            if !all.iter().any(|x| Self::same_town(x, t)) {
+                all.insert(0, t.clone());
+            }
+        }
+        all
+    }
+    /// Save `t` (deduplicating) and make it the active city.
+    pub fn add_town(&mut self, t: Town) {
+        if let Some(old) = &self.town {
+            if !self.towns.iter().any(|x| Self::same_town(x, old)) {
+                self.towns.push(old.clone());
+            }
+        }
+        if let Some(slot) = self.towns.iter_mut().find(|x| Self::same_town(x, &t)) {
+            *slot = t.clone();
+        } else {
+            self.towns.push(t.clone());
+        }
+        self.town = Some(t);
+    }
+    /// Remove the city at `index` from the saved list, falling back if it was active.
+    pub fn remove_town(&mut self, index: usize) {
+        let mut all = self.all_towns();
+        if index >= all.len() {
+            return;
+        }
+        let removed = all.remove(index);
+        self.towns = all;
+        if self.town.as_ref().is_some_and(|t| Self::same_town(t, &removed)) {
+            self.town = self.towns.first().cloned();
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1332,7 +1381,7 @@ impl Default for Home {
 }
 impl Default for WeatherCfg {
     fn default() -> Self {
-        Self { town: None, units: Units::Celsius, air: false }
+        Self { town: None, towns: vec![], amap_key: String::new(), units: Units::Celsius, air: false }
     }
 }
 impl Default for SearchCfg {
@@ -1895,7 +1944,7 @@ seconds = 0
         let mut c = Config::default();
         c.general.language = "zh-cn".into();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
-        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
+        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4, adcode: String::new() });
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
@@ -2175,5 +2224,22 @@ seconds = 0
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn weather_supports_amap_key_and_multiple_towns() {
+        let mut c = Config::parse("[weather]\namap_key = \"demo-key\"\n[weather.town]\nname = \"罗湖\"\nregion = \"广东\"\nlat = 22.55\nlon = 114.13\n");
+        assert_eq!(c.weather.amap_key, "demo-key");
+        assert_eq!(c.weather.all_towns().len(), 1);
+        let bj = Town { name: "朝阳区".into(), region: "北京市 · 110105".into(), lat: 39.9, lon: 116.4, adcode: "110105".into() };
+        c.weather.add_town(bj.clone());
+        assert_eq!(c.weather.all_towns().len(), 2);
+        assert_eq!(c.weather.town.as_ref().map(|t| t.adcode.as_str()), Some("110105"));
+        // Re-adding deduplicates by adcode.
+        c.weather.add_town(bj);
+        assert_eq!(c.weather.towns.len(), 2);
+        // Removing active town falls back to the remaining saved city.
+        c.weather.remove_town(1);
+        assert_eq!(c.weather.towns.len(), 1);
+        assert_eq!(c.weather.town.as_ref().map(|t| t.name.as_str()), Some("罗湖"));
     }
 }
